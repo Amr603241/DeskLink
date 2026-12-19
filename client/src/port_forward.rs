@@ -56,7 +56,7 @@ fn ensure_windows_firewall_rules(port: u16) -> bool {
 
     let rules = [
         ("DeskLink Signaling TCP", "TCP", port.to_string()),
-        ("DeskLink LAN Discovery UDP", "UDP", "45888".to_string()),
+        ("DeskLink LAN Discovery UDP", "UDP", "9001".to_string()),
     ];
 
     let mut all_ok = true;

@@ -77,16 +77,32 @@ async fn announce_loop_arc(
     my_name: Arc<RwLock<String>>,
     enabled: Arc<AtomicBool>,
 ) {
-    let target = format!("255.255.255.255:{DISCOVERY_PORT}");
+    let global_target = format!("255.255.255.255:{DISCOVERY_PORT}");
+    let subnet_target = detect_subnet_broadcast();
     loop {
         if enabled.load(Ordering::Relaxed) {
             if let Some(id) = my_id.read().await.clone() {
                 let name = my_name.read().await.clone();
                 if let Ok(bytes) = serde_json::to_vec(&LanBeacon { id, name }) {
-                    let _ = sock.send_to(&bytes, &target).await;
+                    let _ = sock.send_to(&bytes, &global_target).await;
+                    if let Some(ref sub) = subnet_target {
+                        let _ = sock.send_to(&bytes, sub).await;
+                    }
                 }
             }
         }
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+fn detect_subnet_broadcast() -> Option<String> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("8.8.8.8:80").ok()?;
+    match sock.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            Some(format!("{a}.{b}.{c}.255:{DISCOVERY_PORT}"))
+        }
+        _ => None,
     }
 }

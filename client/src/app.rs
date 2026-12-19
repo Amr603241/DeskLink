@@ -3128,7 +3128,7 @@ fn install_with_options(
         if open_firewall {
             for (name, proto, port) in [
                 ("DeskLink Signaling TCP", "TCP", "9000"),
-                ("DeskLink LAN Discovery UDP", "UDP", "45888"),
+                ("DeskLink LAN Discovery UDP", "UDP", "9001"),
             ] {
                 let _ = std::process::Command::new("netsh")
                     .args([

@@ -915,10 +915,9 @@ async fn run_signaling_session(
                                             break;
                                         }
                                     }
-                                    emit(BackendEvent::ErrorMessage(format!(
-                                        "الجهاز {} غير متصل على هذا الخادم. إذا كان في شبكة مختلفة، شغّل خادم VPS مشتركاً في الإعدادات ← الاتصال.",
-                                        target.formatted()
-                                    )));
+                                    emit(BackendEvent::ErrorMessage(
+                                        "الجهاز غير متصل على هذا الخادم.\nإذا كان على نفس الشبكة ضع رابط الشبكة المحلية في الإعدادات.".into()
+                                    ));
                                 } else {
                                     emit(BackendEvent::ErrorMessage(message));
                                 }
