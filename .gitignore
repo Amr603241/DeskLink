@@ -1,0 +1,9 @@
+target/
+*.exe
+*.pdb
+*.log
+.env
+deploy/.env
+sessions.json
+DeskLink_Received/
+DeskLink_Recordings/

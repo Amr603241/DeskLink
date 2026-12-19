@@ -1,0 +1,38 @@
+[package]
+name = "client"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "DeskLink"
+path = "src/main.rs"
+
+[[bin]]
+name = "keygen"
+path = "src/bin/keygen.rs"
+
+[dependencies]
+common = { path = "../common" }
+server = { path = "../server" }
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+eframe = "0.29"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+scrap = "0.5"
+enigo = "0.2"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+ring = "0.17"
+base64 = "0.22"
+webrtc = "0.12"
+bytes = "1"
+arabic_reshaper = "0.4"
+unicode-bidi = "0.3"
+arboard = "3"
+cpal = "0.15"
