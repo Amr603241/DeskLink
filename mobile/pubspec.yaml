@@ -1,0 +1,15 @@
+name: desklink_mobile
+description: DeskLink Remote Desktop mobile client for Android and iOS.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  webview_flutter: ^4.8.0
+
+flutter:
+  uses-material-design: true

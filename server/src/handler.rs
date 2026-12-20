@@ -3,13 +3,33 @@ use common::{DeviceId, ErrorCode, SignalMessage};
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
-/// Handles a single client WebSocket lifecycle: registration, heartbeat, and signaling relay.
-pub async fn handle_connection(stream: TcpStream, addr: SocketAddr, state: Arc<AppState>) {
+const MOBILE_PWA_HTML: &str = include_str!("../static/mobile.html");
+
+/// Handles a single client connection: serves the Mobile WebRTC PWA for plain HTTP GETs,
+/// or runs the WebSocket signaling lifecycle for WebSocket upgrades.
+pub async fn handle_connection(mut stream: TcpStream, addr: SocketAddr, state: Arc<AppState>) {
+    let mut peek_buf = [0u8; 1024];
+    if let Ok(n) = stream.peek(&mut peek_buf).await {
+        let head = String::from_utf8_lossy(&peek_buf[..n]);
+        let is_ws = head.to_ascii_lowercase().contains("upgrade: websocket");
+        if head.starts_with("GET ") && !is_ws {
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                MOBILE_PWA_HTML.len(),
+                MOBILE_PWA_HTML
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+            let _ = stream.shutdown().await;
+            return;
+        }
+    }
+
     let ws_stream = match tokio_tungstenite::accept_async(stream).await {
         Ok(ws) => ws,
         Err(err) => {

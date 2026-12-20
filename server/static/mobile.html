@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#ef443b" />
+  <title>DeskLink Mobile — التحكم عن بُعد</title>
+  <style>
+    :root { --red:#ef443b; --bg:#12141a; --card:#1b1e27; --border:#2d3240; --txt:#f1f3f8; --muted:#9aa1b2; --green:#22c55e; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,sans-serif; background:var(--bg); color:var(--txt); min-height:100dvh; display:flex; flex-direction:column; }
+    header { background:#181b23; border-bottom:1px solid var(--border); padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:17px; }
+    .dot { width:10px; height:10px; border-radius:50%; background:#ef443b; display:inline-block; }
+    .dot.ok { background:var(--green); }
+    main { flex:1; display:flex; flex-direction:column; padding:14px; gap:12px; max-width:720px; width:100%; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+    label { font-size:13px; color:var(--muted); }
+    input { width:100%; padding:11px 12px; border-radius:8px; border:1px solid var(--border); background:#111319; color:var(--txt); font-size:15px; outline:none; }
+    input:focus { border-color:var(--red); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    button { border:none; border-radius:8px; padding:11px 14px; font-size:14px; font-weight:600; cursor:pointer; background:#272c38; color:var(--txt); }
+    button.primary { background:var(--red); color:#fff; flex:1; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    #viewerWrap { display:none; flex:1; flex-direction:column; position:fixed; inset:0; background:#000; z-index:50; }
+    #toolbar { background:#181b23; border-bottom:1px solid var(--border); padding:6px 10px; display:flex; align-items:center; gap:6px; overflow-x:auto; }
+    #toolbar button { padding:7px 10px; font-size:12px; white-space:nowrap; }
+    #canvasBox { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; touch-action:none; position:relative; }
+    #screenCanvas { max-width:100%; max-height:100%; object-fit:contain; }
+    #kbInput { position:fixed; bottom:-100px; opacity:0; }
+    .status { font-size:13px; color:var(--muted); min-height:18px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="dot" id="srvDot"></span> DeskLink Mobile</div>
+    <small id="myIdLbl" style="color:var(--muted)">--- --- ---</small>
+  </header>
+
+  <main id="homeView">
+    <div class="card">
+      <label>عنوان خادم الإشارة (WebSocket)</label>
+      <input id="wsUrl" placeholder="ws://192.168.1.10:9000" />
+      <label>معرّف الجهاز البعيد (9 أرقام)</label>
+      <input id="targetId" inputmode="numeric" maxlength="11" placeholder="123 456 789" />
+      <label>كلمة مرور الوصول غير المراقب (اختياري)</label>
+      <input id="pwInput" type="password" placeholder="اتركه فارغاً لطلب الموافقة" />
+      <div class="row">
+        <button class="primary" id="connectBtn">⚡ اتصال بالجهاز</button>
+        <button id="reconnBtn">↻ إعادة ربط الخادم</button>
+      </div>
+      <div class="status" id="statusTxt">جاري الاتصال بالخادم...</div>
+    </div>
+    <div class="card" style="font-size:13px;color:var(--muted);line-height:1.6">
+      يعمل مباشرة على <b>iPhone (Safari)</b> و<b>Android (Chrome)</b>: يمكنك إضافته للشاشة الرئيسية عبر زر المشاركة <b>Add to Home Screen</b>.
+    </div>
+  </main>
+
+  <div id="viewerWrap">
+    <div id="toolbar">
+      <button style="background:var(--red);color:#fff" id="discBtn">قطع</button>
+      <button id="winBtn">⊞ Win</button>
+      <button id="rightClickBtn">زر أيمن</button>
+      <button id="kbBtn">⌨ لوحة المفاتيح</button>
+      <button id="fsBtn">⛶ ملء</button>
+      <span id="fpsLbl" style="font-size:11px;color:var(--muted);margin-inline-start:auto">P2P</span>
+    </div>
+    <div id="canvasBox">
+      <canvas id="screenCanvas"></canvas>
+    </div>
+    <input id="kbInput" autocomplete="off" autocorrect="off" autocapitalize="off" />
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const defaultProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+$('wsUrl').value = localStorage.getItem('dl_ws') || (defaultProto + location.host);
+
+let ws = null, myId = null, peerId = null, pc = null, inputDc = null, controlDc = null;
+let frameChunks = new Map(), frames = 0;
+const canvas = $('screenCanvas'), ctx = canvas.getContext('2d');
+
+setInterval(() => { $('fpsLbl').textContent = frames + ' FPS'; frames = 0; }, 1000);
+
+function setStatus(msg, ok=false) {
+  $('statusTxt').textContent = msg;
+  $('srvDot').classList.toggle('ok', ok);
+}
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+function connectWs() {
+  if (ws) try { ws.close(); } catch {}
+  const url = $('wsUrl').value.trim();
+  localStorage.setItem('dl_ws', url);
+  setStatus('جاري الاتصال بالخادم...');
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type:'register', preferred_id:null, device_name:'DeskLink-Mobile' }));
+  };
+  ws.onclose = () => { myId = null; $('myIdLbl').textContent = 'غير متصل'; setStatus('انقطع الاتصال بالخادم'); };
+  ws.onerror = () => setStatus('تعذر الاتصال بالخادم');
+  ws.onmessage = async ev => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'registered') {
+      myId = msg.id;
+      $('myIdLbl').textContent = msg.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+      setStatus('جاهز للاتصال', true);
+    } else if (msg.type === 'connect_accept') {
+      peerId = msg.from;
+      await startWebRtc(msg.from);
+    } else if (msg.type === 'connect_reject') {
+      setStatus('تم رفض الطلب: ' + (msg.reason || ''));
+    } else if (msg.type === 'webrtc_answer' && pc) {
+      await pc.setRemoteDescription({ type:'answer', sdp: msg.sdp });
+    } else if (msg.type === 'ice_candidate' && pc) {
+      try { await pc.addIceCandidate({ candidate: msg.candidate, sdpMid: msg.sdp_mid, sdpMLineIndex: msg.sdp_m_line_index }); } catch {}
+    } else if (msg.type === 'disconnect') {
+      endSession();
+    } else if (msg.type === 'error') {
+      setStatus('خطأ: ' + msg.message);
+    }
+  };
+}
+
+async function startWebRtc(target) {
+  pc = new RTCPeerConnection({ iceServers: [{ urls:'stun:stun.l.google.com:19302' }] });
+  pc.onicecandidate = e => {
+    if (e.candidate && ws?.readyState === 1) {
+      ws.send(JSON.stringify({
+        type:'ice_candidate', from:myId, to:target,
+        candidate:e.candidate.candidate, sdp_mid:e.candidate.sdpMid, sdp_m_line_index:e.candidate.sdpMLineIndex
+      }));
+    }
+  };
+  const videoDc = pc.createDataChannel('video', { ordered:false, maxRetransmits:0 });
+  videoDc.binaryType = 'arraybuffer';
+  videoDc.onmessage = ev => handleVideoChunk(new DataView(ev.data), new Uint8Array(ev.data));
+  controlDc = pc.createDataChannel('control', { ordered:true });
+  pc.createDataChannel('audio', { ordered:false, maxRetransmits:0 });
+  inputDc = pc.createDataChannel('input', { ordered:true });
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  ws.send(JSON.stringify({ type:'webrtc_offer', from:myId, to:target, sdp:offer.sdp }));
+  $('viewerWrap').style.display = 'flex';
+}
+
+function handleVideoChunk(dv, u8) {
+  if (dv.byteLength < 12) return;
+  const fid = dv.getUint32(0, true);
+  const idx = dv.getUint16(4, true);
+  const total = dv.getUint16(6, true);
+  const payload = u8.slice(12);
+  let entry = frameChunks.get(fid);
+  if (!entry) { entry = { total, parts: new Array(total), got: 0 }; frameChunks.set(fid, entry); }
+  if (!entry.parts[idx]) { entry.parts[idx] = payload; entry.got++; }
+  if (entry.got === entry.total) {
+    frameChunks.delete(fid);
+    if (frameChunks.size > 4) frameChunks.clear();
+    const blob = new Blob(entry.parts, { type:'image/jpeg' });
+    createImageBitmap(blob).then(bmp => {
+      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+        canvas.width = bmp.width; canvas.height = bmp.height;
+      }
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      frames++;
+    }).catch(()=>{});
+  }
+}
+
+function sendInput(ev) {
+  const dc = (inputDc && inputDc.readyState === 'open') ? inputDc : controlDc;
+  if (dc && dc.readyState === 'open') dc.send(JSON.stringify({ kind:'input', ...ev }));
+}
+
+function endSession() {
+  if (pc) { pc.close(); pc = null; }
+  $('viewerWrap').style.display = 'none';
+  peerId = null;
+}
+
+function normPos(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)),
+    y: Math.min(1, Math.max(0, (clientY - r.top) / r.height))
+  };
+}
+
+let touching = false;
+canvas.addEventListener('pointerdown', e => {
+  touching = true;
+  const p = normPos(e.clientX, e.clientY);
+  sendInput({ event:'mouse_move', x:p.x, y:p.y });
+  sendInput({ event:'mouse_down', button:'left', x:p.x, y:p.y });
+});
+canvas.addEventListener('pointermove', e => {
+  if (!touching) return;
+  const p = normPos(e.clientX, e.clientY);
+  sendInput({ event:'mouse_move', x:p.x, y:p.y });
+});
+canvas.addEventListener('pointerup', e => {
+  touching = false;
+  const p = normPos(e.clientX, e.clientY);
+  sendInput({ event:'mouse_up', button:'left', x:p.x, y:p.y });
+});
+
+$('connectBtn').onclick = async () => {
+  if (!myId || ws?.readyState !== 1) return setStatus('الخادم غير متصل');
+  const clean = $('targetId').value.replace(/\s+/g, '');
+  if (!/^\d{9}$/.test(clean)) return setStatus('أدخل 9 أرقام صحيحة');
+  const pw = $('pwInput').value.trim();
+  const password_hash = pw ? await sha256Hex(pw) : null;
+  setStatus('جاري إرسال طلب الاتصال...');
+  ws.send(JSON.stringify({ type:'connect_request', from:myId, to:clean, caller_name:'Mobile', password_hash }));
+};
+$('reconnBtn').onclick = connectWs;
+$('discBtn').onclick = () => {
+  if (ws?.readyState === 1 && peerId) ws.send(JSON.stringify({ type:'disconnect', from:myId, to:peerId, reason:'mobile_closed' }));
+  endSession();
+};
+$('winBtn').onclick = () => {
+  const m = { ctrl:false, alt:false, shift:false, meta:false };
+  sendInput({ event:'key_down', key:'LWin', modifiers:m });
+  sendInput({ event:'key_up', key:'LWin', modifiers:m });
+};
+$('rightClickBtn').onclick = () => {
+  sendInput({ event:'mouse_down', button:'right', x:0.5, y:0.5 });
+  sendInput({ event:'mouse_up', button:'right', x:0.5, y:0.5 });
+};
+$('kbBtn').onclick = () => $('kbInput').focus();
+$('kbInput').addEventListener('input', e => {
+  const v = e.target.value;
+  if (!v) return;
+  const m = { ctrl:false, alt:false, shift:false, meta:false };
+  for (const ch of v) {
+    sendInput({ event:'key_down', key:ch, modifiers:m });
+    sendInput({ event:'key_up', key:ch, modifiers:m });
+  }
+  e.target.value = '';
+});
+$('kbInput').addEventListener('keydown', e => {
+  const map = { Enter:'Enter', Backspace:'Backspace', Tab:'Tab', Escape:'Escape' };
+  if (map[e.key]) {
+    e.preventDefault();
+    const m = { ctrl:false, alt:false, shift:false, meta:false };
+    sendInput({ event:'key_down', key:map[e.key], modifiers:m });
+    sendInput({ event:'key_up', key:map[e.key], modifiers:m });
+  }
+});
+$('fsBtn').onclick = () => { if (!document.fullscreenElement) $('viewerWrap').requestFullscreen?.(); else document.exitFullscreen?.(); };
+
+connectWs();
+</script>
+</body>
+</html>
