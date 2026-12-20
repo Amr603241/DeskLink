@@ -102,6 +102,7 @@ struct KeygenApp {
     lifetime: bool,
     expires_input: String,
     max_devices: u32,
+    max_sessions: u32,
     hardware_id: String,
     generated_key: String,
     feedback: Option<(bool, String)>,
@@ -115,6 +116,7 @@ impl Default for KeygenApp {
             lifetime: false,
             expires_input: "20281231".into(),
             max_devices: 5,
+            max_sessions: 5,
             hardware_id: String::new(),
             generated_key: String::new(),
             feedback: None,
@@ -158,6 +160,7 @@ impl eframe::App for KeygenApp {
                         {
                             self.tier = LicenseTier::Pro;
                             self.max_devices = 5;
+                            self.max_sessions = 5;
                         }
                         if ui
                             .selectable_label(
@@ -168,6 +171,7 @@ impl eframe::App for KeygenApp {
                         {
                             self.tier = LicenseTier::Enterprise;
                             self.max_devices = 100;
+                            self.max_sessions = 99;
                         }
                     });
                     ui.end_row();
@@ -194,6 +198,10 @@ impl eframe::App for KeygenApp {
 
                     ui.label(ar("عدد الأجهزة:"));
                     ui.add(egui::DragValue::new(&mut self.max_devices).range(1..=1000));
+                    ui.end_row();
+
+                    ui.label(ar("الجلسات المتزامنة (max_sessions):"));
+                    ui.add(egui::DragValue::new(&mut self.max_sessions).range(1..=999));
                     ui.end_row();
 
                     ui.label(ar("قفل بصمة الجهاز (اختياري):"));
@@ -238,6 +246,7 @@ impl eframe::App for KeygenApp {
                         tier: self.tier,
                         expires_yyyymmdd: expires,
                         max_devices: self.max_devices,
+                        max_sessions: Some(self.max_sessions),
                         hardware_id: if hw.is_empty() {
                             None
                         } else {
@@ -385,6 +394,7 @@ fn main() {
         tier,
         expires_yyyymmdd: expires,
         max_devices: max_devices.unwrap_or(default_devices),
+        max_sessions: None,
         hardware_id,
     };
 

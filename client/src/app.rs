@@ -3,7 +3,7 @@ use crate::bridge::{
     default_browse_dir, read_dir_entries, start_backend, BackendEvent, ServerStatus, SessionRole,
     UiCommand,
 };
-use crate::license::{current_yyyymmdd, verify_license_key, LicenseTier};
+use crate::license::{active_max_sessions, current_yyyymmdd, verify_license_key, LicenseTier};
 use crate::net_auto::{
     build_invite_link, parse_connect_target, NetworkEndpoints, RouteKind,
 };
@@ -126,6 +126,8 @@ struct WhiteboardStroke {
 }
 
 struct SessionTabState {
+    #[allow(dead_code)]
+    session_id: String,
     role: SessionRole,
     permissions: SessionPermissions,
     transport_kind: TransportKind,
@@ -142,6 +144,9 @@ struct SessionTabState {
     whiteboard_strokes: Vec<WhiteboardStroke>,
     active_stroke: Option<Vec<(f32, f32)>>,
     remote_texture: Option<egui::TextureHandle>,
+    frame_seq: u64,
+    last_uploaded_frame_seq: u64,
+    last_tex_upload_at: Instant,
     last_pointer_norm: Option<(f64, f64)>,
     last_mouse_move_at: Instant,
     frame_counter: u32,
@@ -171,9 +176,10 @@ struct SessionTabState {
 }
 
 impl SessionTabState {
-    fn new(role: SessionRole, permissions: SessionPermissions) -> Self {
+    fn new(session_id: String, role: SessionRole, permissions: SessionPermissions) -> Self {
         let allow_input = permissions.allow_input;
         Self {
+            session_id,
             role,
             permissions,
             transport_kind: TransportKind::Connecting,
@@ -190,6 +196,9 @@ impl SessionTabState {
             whiteboard_strokes: Vec::new(),
             active_stroke: None,
             remote_texture: None,
+            frame_seq: 0,
+            last_uploaded_frame_seq: 0,
+            last_tex_upload_at: Instant::now() - Duration::from_secs(1),
             last_pointer_norm: None,
             last_mouse_move_at: Instant::now(),
             frame_counter: 0,
@@ -275,6 +284,7 @@ pub struct DeskLinkApp {
 
     sessions: HashMap<DeviceId, SessionTabState>,
     session_order: Vec<DeviceId>,
+    next_session_seq: u64,
     active_toolbar_menu: Option<ToolbarMenu>,
 
     local_dir: PathBuf,
@@ -305,6 +315,17 @@ impl DeskLinkApp {
             turn_username: storage.turn_username.clone(),
             turn_password: storage.turn_password.clone(),
             direct_p2p_enabled: storage.direct_p2p_enabled,
+        };
+
+        let initial_license_banner = {
+            let trimmed = storage.license_key.trim();
+            if trimmed.is_empty() {
+                None
+            } else if let Err(err) = verify_license_key(trimmed, current_yyyymmdd()) {
+                Some(format!("تنبيه الترخيص: {err} — تم الرجوع للنسخة المجانية"))
+            } else {
+                None
+            }
         };
 
         let acl_input = storage
@@ -415,7 +436,7 @@ impl DeskLinkApp {
             device_alias_input,
             remote_id_input: String::new(),
             home_search_query: String::new(),
-            status_banner: None,
+            status_banner: initial_license_banner,
             status_banner_at: None,
             last_seen_banner: None,
             settings_section: SettingsSection::UserInterface,
@@ -444,6 +465,7 @@ impl DeskLinkApp {
             connecting_target: None,
             sessions: HashMap::new(),
             session_order: Vec::new(),
+            next_session_seq: 1,
             local_dir,
             local_entries,
             selected_local_file: None,
@@ -594,7 +616,10 @@ impl DeskLinkApp {
                     if !self.session_order.contains(&peer_id) {
                         self.session_order.push(peer_id.clone());
                     }
-                    let mut tab_state = SessionTabState::new(role, permissions);
+                    let seq = self.next_session_seq;
+                    self.next_session_seq = self.next_session_seq.saturating_add(1);
+                    let sid = format!("sess-{}-{seq}", peer_id.as_str());
+                    let mut tab_state = SessionTabState::new(sid, role, permissions);
                     tab_state.stream_quality = self.storage.default_quality;
                     tab_state.scale_mode = if self.storage.default_fit_mode {
                         ScaleMode::Fit
@@ -807,6 +832,32 @@ impl DeskLinkApp {
                 BackendEvent::AudioDevicesListed(list) => {
                     self.cached_audio_devices = list;
                 }
+                BackendEvent::LicenseFileLoaded(res) => match res {
+                    Ok(key) => {
+                        let today = current_yyyymmdd();
+                        match verify_license_key(&key, today) {
+                            Ok(info) => {
+                                self.storage.license_key = key.clone();
+                                self.storage.save();
+                                let msg = format!(
+                                    "تم استيراد وتفعيل {} لـ {} ({})",
+                                    info.tier.display_name(),
+                                    info.holder,
+                                    info.formatted_expiry()
+                                );
+                                self.license_feedback = Some((true, msg.clone()));
+                                self.status_banner = Some(msg);
+                            }
+                            Err(err) => {
+                                self.license_feedback = Some((false, err.clone()));
+                                self.status_banner = Some(err);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        self.license_feedback = Some((false, err));
+                    }
+                },
                 BackendEvent::ErrorMessage(msg) => {
                     self.connecting_target = None;
                     self.status_banner = Some(msg);
@@ -814,28 +865,44 @@ impl DeskLinkApp {
             }
         }
 
+        let mut repainted_active_video = false;
         for (peer_id, (width, height, rgba)) in latest_frames {
+            let is_active_tab = self.active_tab == ActiveTab::Session(peer_id.clone());
             if let Some(sess) = self.sessions.get_mut(&peer_id) {
-                let size = [width as usize, height as usize];
-                let color_img = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
-                let tex_name = format!("remote_screen_{}", peer_id.as_str());
-                match sess.remote_texture.as_mut() {
-                    Some(tex) => tex.set(color_img, egui::TextureOptions::LINEAR),
-                    None => {
-                        sess.remote_texture = Some(ctx.load_texture(
-                            tex_name,
-                            color_img,
-                            egui::TextureOptions::LINEAR,
-                        ));
-                    }
-                }
+                sess.frame_seq = sess.frame_seq.saturating_add(1);
                 sess.frame_counter += 1;
                 if sess.fps_tick.elapsed() >= Duration::from_secs(1) {
                     sess.current_fps = sess.frame_counter;
                     sess.frame_counter = 0;
                     sess.fps_tick = Instant::now();
                 }
+                let due_for_upload =
+                    sess.last_tex_upload_at.elapsed() >= Duration::from_millis(16);
+                if is_active_tab
+                    && sess.frame_seq != sess.last_uploaded_frame_seq
+                    && (sess.remote_texture.is_none() || due_for_upload)
+                {
+                    let size = [width as usize, height as usize];
+                    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                    let tex_name = format!("remote_screen_{}", peer_id.as_str());
+                    match sess.remote_texture.as_mut() {
+                        Some(tex) => tex.set(color_img, egui::TextureOptions::LINEAR),
+                        None => {
+                            sess.remote_texture = Some(ctx.load_texture(
+                                tex_name,
+                                color_img,
+                                egui::TextureOptions::LINEAR,
+                            ));
+                        }
+                    }
+                    sess.last_uploaded_frame_seq = sess.frame_seq;
+                    sess.last_tex_upload_at = Instant::now();
+                    repainted_active_video = true;
+                }
             }
+        }
+        if repainted_active_video {
+            ctx.request_repaint();
         }
     }
 
@@ -850,6 +917,18 @@ impl DeskLinkApp {
         remote_lan_ip: Option<String>,
         remote_tailscale_ip: Option<String>,
     ) {
+        if let Err(max_s) = can_open_new_session(
+            self.sessions.len(),
+            self.sessions.contains_key(&target),
+            &self.storage.license_key,
+            current_yyyymmdd(),
+        ) {
+            self.status_banner = Some(format!(
+                "بلغت الحد الأقصى للجلسات المتزامنة ({max_s}) في باقتك الحالية — قم بترقية الترخيص في الإعدادات."
+            ));
+            return;
+        }
+
         let password_hash = plain_password
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -4405,4 +4484,52 @@ fn egui_key_name(key: egui::Key) -> Option<String> {
         other => return Some(other.name().to_lowercase()),
     };
     Some(s.to_string())
+}
+
+fn can_open_new_session(
+    active_count: usize,
+    already_open: bool,
+    license_key: &str,
+    today_yyyymmdd: u32,
+) -> Result<(), usize> {
+    if already_open {
+        return Ok(());
+    }
+    let max_s = active_max_sessions(license_key, today_yyyymmdd);
+    if active_count >= max_s {
+        Err(max_s)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_session_respects_license_max_sessions_and_isolates_state() {
+        // Free license allows 1 concurrent session
+        assert!(can_open_new_session(0, false, "", 20261220).is_ok());
+        assert_eq!(can_open_new_session(1, false, "", 20261220), Err(1));
+        // Re-focusing an already open peer is allowed
+        assert!(can_open_new_session(1, true, "", 20261220).is_ok());
+
+        // Independent SessionTabState per session
+        let mut s1 = SessionTabState::new(
+            "sess-1".into(),
+            SessionRole::Viewer,
+            SessionPermissions::default(),
+        );
+        let s2 = SessionTabState::new(
+            "sess-2".into(),
+            SessionRole::Viewer,
+            SessionPermissions::default(),
+        );
+        s1.unread_chat_count = 3;
+        s1.tx_input_count = 42;
+        assert_eq!(s2.unread_chat_count, 0);
+        assert_eq!(s2.tx_input_count, 0);
+        assert_ne!(s1.session_id, s2.session_id);
+    }
 }

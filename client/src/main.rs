@@ -87,15 +87,15 @@ fn main() -> eframe::Result<()> {
 
     match eframe::run_native(
         "DeskLink",
-        make_options(eframe::Renderer::Wgpu),
+        make_options(eframe::Renderer::Glow),
         Box::new(|cc| Ok(Box::new(DeskLinkApp::new(cc)))),
     ) {
         Ok(()) => Ok(()),
-        Err(wgpu_err) => {
-            tracing::warn!(%wgpu_err, "Wgpu renderer failed, falling back to Glow");
+        Err(glow_err) => {
+            tracing::warn!(%glow_err, "Glow renderer failed, falling back to Wgpu");
             eframe::run_native(
                 "DeskLink",
-                make_options(eframe::Renderer::Glow),
+                make_options(eframe::Renderer::Wgpu),
                 Box::new(|cc| Ok(Box::new(DeskLinkApp::new(cc)))),
             )
         }

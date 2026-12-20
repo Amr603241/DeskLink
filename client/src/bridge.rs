@@ -75,6 +75,7 @@ pub enum UiCommand {
     RefreshPortForwarding,
     RefreshPrinters,
     RefreshAudioDevices,
+    ImportLicenseFile,
     RefreshNetworkEndpoints,
     ConnectTailscaleOneClick,
     SetNetworkPrefs {
@@ -195,6 +196,7 @@ pub enum BackendEvent {
     NetworkInfo(crate::port_forward::NetworkStatus),
     PrintersListed(Vec<String>),
     AudioDevicesListed(Vec<String>),
+    LicenseFileLoaded(Result<String, String>),
     RemoteDirListed {
         peer_id: DeviceId,
         path: String,
@@ -670,6 +672,15 @@ async fn run_signaling_session(
                         tokio::task::spawn_blocking(move || {
                             let list = crate::audio::list_audio_output_devices();
                             let _ = evt.send(BackendEvent::AudioDevicesListed(list));
+                            ctx.request_repaint();
+                        });
+                    }
+                    UiCommand::ImportLicenseFile => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let res = pick_and_read_license_file();
+                            let _ = evt.send(BackendEvent::LicenseFileLoaded(res));
                             ctx.request_repaint();
                         });
                     }
@@ -1682,6 +1693,11 @@ async fn start_host_webrtc(
                             let Some(frame) = frame_opt else {
                                 continue;
                             };
+                            // Drop frame if WebRTC SCTP send buffer already has >256 KiB queued
+                            // to prevent multi-second latency buildup on slower links.
+                            if dc_open.buffered_amount().await > 256 * 1024 {
+                                continue;
+                            }
                             let fid = seq.fetch_add(1, Ordering::Relaxed);
                             for chunk in fragment_video_frame(fid, &frame.jpeg_bytes) {
                                 if let Err(err) = dc_open.send(&chunk).await {
@@ -2095,6 +2111,34 @@ async fn handle_viewer_control_message(
         }
         _ => {}
     }
+}
+
+#[cfg(target_os = "windows")]
+fn pick_and_read_license_file() -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'DeskLink License (*.lic;*.txt;*.key)|*.lic;*.txt;*.key|All files (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }";
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("تعذر فتح نافذة اختيار الملف: {e}"))?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if path.is_empty() {
+        return Err("تم إلغاء استيراد ملف الترخيص".into());
+    }
+    let content = std::fs::read_to_string(&path)
+        .map_err(|e| format!("تعذر قراءة ملف الترخيص: {e}"))?;
+    let trimmed = content.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("ملف الترخيص فارغ".into());
+    }
+    Ok(trimmed)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn pick_and_read_license_file() -> Result<String, String> {
+    Err("استيراد ملف الترخيص متاح عبر النافذة على Windows فقط".into())
 }
 
 async fn send_dc_control(dc: &Arc<RTCDataChannel>, msg: &P2pControlMessage) {

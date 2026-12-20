@@ -734,6 +734,14 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                                     ui.label(info.max_devices.to_string());
                                     ui.end_row();
 
+                                    ui.label(ar("الجلسات المتزامنة:"));
+                                    ui.label(if info.max_sessions >= 99 {
+                                        ar("غير محدود")
+                                    } else {
+                                        info.max_sessions.to_string()
+                                    });
+                                    ui.end_row();
+
                                     ui.label(ar("قفل الجهاز:"));
                                     ui.label(match &info.hardware_id {
                                         Some(bound) => ar(&format!("مرتبط بهذا الجهاز ({bound})")),
@@ -784,10 +792,14 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                         ui.set_width(ui.available_width());
                         ui.strong(ar("الميزات المتاحة في خطتك الحالية"));
                         ui.add_space(6.0);
-                        let sess_str = if ent.max_concurrent_sessions >= 99 {
+                        let effective_sessions = active_info
+                            .as_ref()
+                            .map(|i| i.max_sessions as usize)
+                            .unwrap_or(ent.max_concurrent_sessions);
+                        let sess_str = if effective_sessions >= 99 {
                             ar("غير محدود")
                         } else {
-                            ent.max_concurrent_sessions.to_string()
+                            effective_sessions.to_string()
                         };
                         let rows: [(&str, bool, Option<String>); 8] = [
                             ("الجلسات المتزامنة", true, Some(sess_str)),
@@ -868,6 +880,9 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                                         sv.storage.license_key = text.trim().to_string();
                                     }
                                 }
+                            }
+                            if ui.button(ar("📂 استيراد ملف أوفلاين")).clicked() {
+                                let _ = sv.cmd_tx.send(UiCommand::ImportLicenseFile);
                             }
                         });
                     });

@@ -4,23 +4,31 @@
 
 # DeskLink
 
-**تطبيق تحكم عن بُعد سريع وآمن لنظام Windows بلغة Rust و WebRTC**  
-*Fast, Secure, Zero-Config Remote Desktop for Windows built with Rust & WebRTC*
+**برنامج تحكم عن بُعد سريع وآمن وعابر للمنصات بلغة Rust و WebRTC**  
+*Fast, Secure, Multi-Platform Remote Desktop built with Rust & WebRTC*
 
-[![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows)](https://www.microsoft.com/windows)
-[![Transport](https://img.shields.io/badge/Transport-WebRTC%20P2P%20%2B%20TURN-2EA043)](#معمارية-الاتصال)
-[![License System](https://img.shields.io/badge/Licensing-Ed25519%20Signed-EF443B)](#نظام-الترخيص-ed25519)
-[![Deploy](https://img.shields.io/badge/Deploy-Docker%20%2B%20Caddy%20%2B%20coturn-2496ED?logo=docker)](deploy/README.md)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-EF443B?style=for-the-badge)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![Android](https://img.shields.io/badge/Android-APK%20%2B%20PWA-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![iOS](https://img.shields.io/badge/iPhone-PWA%20%2B%20IPA-555555?style=for-the-badge&logo=ios&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
 
 </div>
 
 ---
 
-## نظرة عامة
+## التحميل المباشر لجميع المنصات (Downloads)
 
-**DeskLink** هو بديل مفتوح المصدر وسريع لبرنامج AnyDesk، مبني بالكامل بلغة **Rust** في بنية Cargo Workspace نظيفة من 3 حزم (`common`، `server`، `client`).  
-يعمل البرنامج كتطبيق سطح مكتب خفيف بدون نافذة أوامر (`windows_subsystem = "windows"`)، مع خادم إشارة مدمج وفتح تلقائي للمنافذ عبر **Windows Firewall** و **UPnP**، ودعم كامل للعمل عبر الإنترنت خلف الرواترات والجدران النارية عبر **WebRTC (STUN / TURN)**.
+| المنصة (Platform) | الحزمة الجاهزة (Release Asset) | رابط التحميل |
+| :--- | :--- | :--- |
+| **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل لـ Windows](https://github.com/Amr603241/DeskLink/releases/latest) |
+| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل لـ Linux](https://github.com/Amr603241/DeskLink/releases/latest) |
+| **macOS** | `DeskLink-macos.tar.gz` | [تحميل لـ macOS](https://github.com/Amr603241/DeskLink/releases/latest) |
+| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل لـ Android](https://github.com/Amr603241/DeskLink/releases/latest) |
+| **iPhone (iOS)** | `DeskLink-ios-unsigned.ipa` + واجهة Safari PWA | [تحميل لـ iPhone](https://github.com/Amr603241/DeskLink/releases/latest) |
+
+> **تشغيل فوري على الهاتف (Android & iPhone):** يقدّم خادم `DeskLink` واجهة تحكم WebRTC متجاوبة مدمجة ([mobile.html](server/static/mobile.html)) بمجرد فتح عنوان الخادم `http://<SERVER_IP>:9000` في متصفح الهاتف أو عبر تطبيق `mobile/`.
 
 ---
 
@@ -28,11 +36,12 @@
 
 | الفئة | الميزات المتوفرة |
 | :--- | :--- |
-| **الاتصال والشبكة** | اتصال **WebRTC P2P** مباشر، دعم **STUN / TURN** (خلف 4G/5G والجدران النارية)، اكتشاف تلقائي لأجهزة الشبكة المحلية (**LAN Discovery**)، وفتح المنافذ تلقائياً (**Windows Firewall + UPnP IGD**). |
-| **البث والتحكم** | التقاط شاشة فوري (`scrap`)، بث منخفض التأخير عبر WebRTC DataChannel، حقن الماوس والكيبورد (`enigo`)، وتبديل جودة البث (**Fast / Balanced / High Quality**) وأوضاع العرض (**Fit / 1:1**). |
-| **الجلسات والواجهة** | واجهة عربية/إنجليزية بوضع فاتح وداكن مطابقة لتصميم AnyDesk، **جلسات متعددة بالتبويبات**، معالج تثبيت بنقرة واحدة مع اختصارات سطح المكتب وقائمة ابدأ. |
-| **الأدوات والإنتاجية** | **نقل الملفات** بواجهة عمودين وشريط تقدم، **نقل الصوت** عن بُعد (`cpal`)، **مزامنة الحافظة** التلقائية، **الدردشة النصية**، **تسجيل الجلسات**، **اللوح الأبيض التفاعلي**، و**Wake-On-LAN**. |
-| **الأمان والترخيص** | وصول غير مراقب بكلمة مرور (`SHA-256`)، **ملفات الصلاحيات** التفصيلية، قائمة التحكم بالوصول (**ACL / Whitelist**)، **وضع الخصوصية**، ونظام ترخيص موقّع رقمياً بـ **Ed25519**. |
+| **الاتصال الذكي من أي مكان** | اختيار المسار الأسرع تلقائياً: **LAN ← Tailscale (`100.x.x.x`) ← WebRTC P2P ← TURN/Relay**، مع ربط Tailscale تلقائي بضغطة زر وروابط دعوة سريعة `desklink://connect?...`. |
+| **واجهة ثنائية اللغة وتصميم عصري** | واجهة **عربية RTL** سليمة التشكيل والأقواس و**إنجليزية LTR** مع ثيمين فاتح وداكن وشريط تحكم منظّم (`العرض`، `التحكم`، `الأدوات`، `الصلاحيات`). |
+| **تعدد الجلسات المستقلة** | فتح عدة جلسات تحكم متزامنة في تبويبات مستقلة (`+`) مع عزل الحالة وعدم استهلاك الـ GPU للتبويبات الخلفية، وضبط الحد الأقصى حسب الترخيص (`max_sessions`). |
+| **البث والتحكم العالي الدقة** | وضع **`دقة عالية (High / Crisp)`** بدقة أصلية `100%` وجودة `88`، دعم كامل لزر **`Win`** واختصاراته (`Win+R`, `Win+E`, `Win+D`, `Win+L`, `Alt+Tab`, `Ctrl+Shift+Esc`)، ومعدل تحديث خامة حتى `60 FPS` مع حماية Backpressure. |
+| **إدارة النظام والأدوات** | **مراقب النظام والعمليات** (نسبة المعالج، الذاكرة، وإنهاء التطبيقات عن بُعد)، **نقل الملفات**، **الصوت عن بُعد**، **الحافظة**، **الدردشة**، **اللوح الأبيض**، **تسجيل الجلسات**، و**Wake-On-LAN**. |
+| **الأمان والترخيص (`Ed25519`)** | وصول غير مراقب (`SHA-256`)، قائمة التحكم بالوصول (**ACL**)، **وضع الخصوصية**، وترخيص موقّع رقمياً بـ **Ed25519** مع بصمة الجهاز **HWID** واستيراد ملفات الترخيص أوفلاين. |
 
 ---
 
@@ -42,88 +51,42 @@
 <img src="docs/images/architecture.jpg" alt="DeskLink Connection Architecture" width="90%" />
 </div>
 
-1. **خادم الإشارة (`server`):** يربط الأجهزة عبر معرّف رقمي فريد من 9 أرقام ويمرر رسائل المصافحة (`SDP Offer/Answer` و `ICE Candidates`) فقط بدون تمرير بيانات الفيديو.
+1. **خادم الإشارة (`server`):** يربط الأجهزة عبر معرّف من 9 أرقام، يشارك عناوين `LAN` و`Tailscale` اختيارياً، ويمرر مصافحة WebRTC (`SDP` و`ICE`) فقط.
 2. **قنوات WebRTC المنفصلة:**
-   - قناة `video` (`unordered / max_retransmits = 0`) لبث الإطارات بأقل تأخير ممكن.
-   - قناة `control` (`reliable / ordered`) لأحداث الماوس والكيبورد، نقل الملفات، الدردشة، الحافظة، وأوامر النظام.
-3. **العمل الفوري على الشبكة المحلية والإنترنت:** يبدأ `DeskLink.exe` خادم إشارة مدمجاً على `0.0.0.0:9000` تلقائياً ويوجه الاتصال تلقائياً للأجهزة المكتشفة على الشبكة المحلية، أو عبر خادم VPS عام عند العمل من أي مكان في العالم.
+   - قناة `video` (`unordered / max_retransmits = 0`) مع إسقاط الإطارات المتأخرة عند امتلاء المخزن المؤقت (`> 256 KiB`).
+   - قناة `input` و`control` (`reliable / ordered`) لأحداث الماوس والكيبورد، نقل الملفات، مراقب النظام، الدردشة، والحافظة.
+3. **العمل الفوري:** يبدأ `DeskLink` خادماً محلياً مدمجاً على المنفذ `9000` تلقائياً، ويدعم النشر على أي VPS عبر Docker + Caddy + coturn من مجلد [`deploy/`](deploy/README.md).
 
 ---
 
-## البناء والتشغيل محلياً
+## البناء والتشغيل من المصدر
 
-### المتطلبات
-- **Rust** (إصدار 1.80 أو أحدث) + **Visual Studio Build Tools (MSVC)** على Windows.
-
-### أوامر البناء والاختبار
+### Windows
 ```powershell
-# تشغيل جميع اختبارات الوحدات والتكامل (20 اختباراً)
-cargo test --workspace
+cargo test --workspace --offline
+cargo build --workspace --release --offline
+# المخرجات: target\release\DeskLink.exe و server.exe و keygen.exe
+```
 
-# بناء النسخة النهائية (--release)
+### Linux (Ubuntu / Debian)
+```bash
+sudo apt-get update && sudo apt-get install -y \
+  libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libxkbcommon-dev libssl-dev libgtk-3-dev libasound2-dev \
+  libx11-dev libxrandr-dev libxi-dev libxext-dev libxfixes-dev \
+  libxtst-dev libwayland-dev pkg-config
 cargo build --workspace --release
 ```
 
-بعد البناء ستجد الملفات التنفيذية في `target\release\`:
-- **`DeskLink.exe`** — تطبيق سطح المكتب (Host & Viewer).
-- **`keygen.exe`** — أداة توليد مفاتيح الترخيص بواجهة رسومية (ووضع سطر الأوامر).
-- **`server.exe`** — خادم الإشارة المستقل للنشر على الخوادم.
-
----
-
-## الاتصال من أي مكان (النشر على Linux VPS)
-
-لجعل `DeskLink.exe` يتصل تلقائياً من أي مكان في العالم بدون إعدادات يدوية، يتضمن المشروع ملفات نشر جاهزة في مجلد [`deploy/`](deploy/README.md) تشغّل:
-- **DeskLink Signaling Server** (`Dockerfile`)
-- **coturn TURN/STUN Server** (لتجاوز NAT الصارم)
-- **Caddy Reverse Proxy** (لإصدار شهادة SSL وتوفير `wss://` تلقائياً)
-
-### 1. التشغيل على الخادم السحابي
+### macOS
 ```bash
-cd deploy
-cp .env.example .env
-# عدّل DOMAIN و PUBLIC_IP و TURN_USER و TURN_PASS
-chmod +x open-ports.sh && ./open-ports.sh
-docker compose up -d --build
+cargo build --workspace --release
 ```
 
-### 2. بناء `DeskLink.exe` مدمجاً فيه عنوان خادمك (Zero-Config)
-```powershell
-$env:DESKLINK_DEFAULT_SERVER = "wss://YOUR_DOMAIN"
-cargo build -p client --release
-```
-
----
-
-## نظام الترخيص (Ed25519)
-
-يعتمد **DeskLink** على توقيع رقمي غير متماثل (**Ed25519** عبر مكتبة `ring`):
-- يضمّن العميل (`DeskLink.exe`) **المفتاح العام فقط** للتحقق من صحة التوقيع ومنع التزوير.
-- يحتفظ مولّد المفاتيح (`keygen.exe`) بالمفتاح الخاص لتوقيع مفاتيح `DSK2.<PAYLOAD>.<SIG>` مع دعم:
-  - الباقات: `Pro` و `Enterprise`
-  - الصلاحية: تاريخ محدد (`YYYYMMDD`) أو **مدى الحياة**
-  - قفل اختياري ببصمة الجهاز (`HW-XXXXXXXXXXXX`)
-
-```powershell
-# تشغيل الواجهة الرسومية لمولّد المفاتيح
-.\target\release\keygen.exe
-
-# أو عبر سطر الأوامر
-.\target\release\keygen.exe --tier ent --holder "Company Name" --expires lifetime --devices 50
-```
-
----
-
-## هيكل المشروع
-
-```text
-DS/
-├── common/          # بروتوكول الرسائل (SignalMessage, P2pControlMessage, InputEvent, DeviceId)
-├── server/          # خادم الإشارة WebSocket (tokio + tokio-tungstenite) + اختبارات E2E
-├── client/          # تطبيق سطح المكتب DeskLink.exe + مولّد المفاتيح keygen.exe
-│   ├── assets/      # أيقونة التطبيق وموارد Windows
-│   └── src/         # الواجهة، WebRTC، التقاط الشاشة، الصوت، التشفير، UPnP
-├── deploy/          # Docker Compose + Caddy SSL + coturn TURN + سكربتات فتح المنافذ
-├── Dockerfile       # بناء خادم الإشارة في صورة Linux خفيفة
-└── PLAN.md          # الخطة الهندسية وحالة الميزات
+### تطبيق الهاتف (`mobile/`)
+```bash
+cd mobile
+flutter create --org com.desklink --project-name desklink_mobile .
+flutter pub get
+flutter build apk --release
 ```

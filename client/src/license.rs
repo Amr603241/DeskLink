@@ -99,6 +99,8 @@ pub struct LicensePayload {
     pub expires_yyyymmdd: u32,
     pub max_devices: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_sessions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hardware_id: Option<String>,
 }
 
@@ -109,6 +111,7 @@ pub struct LicenseInfo {
     pub tier: LicenseTier,
     pub expires_yyyymmdd: u32,
     pub max_devices: u32,
+    pub max_sessions: u32,
     pub hardware_id: Option<String>,
 }
 
@@ -258,14 +261,28 @@ pub fn verify_license_key_for_hw(
         }
     }
 
+    let max_sessions = payload
+        .max_sessions
+        .unwrap_or_else(|| payload.tier.entitlements().max_concurrent_sessions as u32)
+        .max(1);
+
     Ok(LicenseInfo {
         id: payload.id,
         holder: payload.holder,
         tier: payload.tier,
         expires_yyyymmdd: payload.expires_yyyymmdd,
         max_devices: payload.max_devices,
+        max_sessions,
         hardware_id: payload.hardware_id,
     })
+}
+
+/// Returns the allowed concurrent remote sessions for the given license key (Free = 1).
+pub fn active_max_sessions(license_key: &str, today_yyyymmdd: u32) -> usize {
+    match verify_license_key(license_key, today_yyyymmdd) {
+        Ok(info) => info.max_sessions.max(1) as usize,
+        Err(_) => LicenseTier::Free.entitlements().max_concurrent_sessions,
+    }
 }
 
 fn yyyymmdd_to_days(yyyymmdd: u32) -> Option<i64> {
@@ -337,6 +354,7 @@ mod tests {
                 tier: LicenseTier::Pro,
                 expires_yyyymmdd: 20281231,
                 max_devices: 5,
+                max_sessions: Some(8),
                 hardware_id: None,
             },
         );
@@ -344,6 +362,7 @@ mod tests {
         assert_eq!(info.tier, LicenseTier::Pro);
         assert_eq!(info.holder, "Amr");
         assert_eq!(info.expires_yyyymmdd, 20281231);
+        assert_eq!(info.max_sessions, 8);
         assert!(info.days_remaining(20261219).unwrap() > 700);
 
         let ent_key = sign_for_test(
@@ -354,12 +373,14 @@ mod tests {
                 tier: LicenseTier::Enterprise,
                 expires_yyyymmdd: 0,
                 max_devices: 100,
+                max_sessions: None,
                 hardware_id: Some("HW-112233445566".into()),
             },
         );
         let info_ent =
             verify_license_key_for_hw(&ent_key, 20261219, "HW-112233445566").unwrap();
         assert_eq!(info_ent.tier, LicenseTier::Enterprise);
+        assert_eq!(info_ent.max_sessions, 99);
         assert_eq!(info_ent.formatted_expiry(), "مدى الحياة");
         assert!(verify_license_key_for_hw(&ent_key, 20261219, "HW-OTHER").is_err());
     }
@@ -374,6 +395,7 @@ mod tests {
                 tier: LicenseTier::Pro,
                 expires_yyyymmdd: 20281231,
                 max_devices: 5,
+                max_sessions: None,
                 hardware_id: None,
             },
         );
@@ -391,10 +413,13 @@ mod tests {
                 tier: LicenseTier::Pro,
                 expires_yyyymmdd: 20200101,
                 max_devices: 5,
+                max_sessions: Some(10),
                 hardware_id: None,
             },
         );
         assert!(verify_license_key_for_hw(&expired, 20261219, "HW-ANY").is_err());
+        assert_eq!(active_max_sessions(&expired, 20261219), 1);
+        assert_eq!(active_max_sessions("", 20261219), 1);
         assert!(verify_license_key("INVALID-KEY", 20261219).is_err());
         assert!(verify_license_key("DSK2.abc.def", 20261219).is_err());
     }
