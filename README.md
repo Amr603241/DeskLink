@@ -9,10 +9,8 @@
 
 [![Release](https://img.shields.io/badge/Release-v1.0.2-EF443B?style=for-the-badge)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![Android](https://img.shields.io/badge/Android-APK%20%2B%20PWA-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
-[![iOS](https://img.shields.io/badge/iPhone-PWA%20%2B%20IPA-555555?style=for-the-badge&logo=ios&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
 
 </div>
 
@@ -25,10 +23,8 @@
 | **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل مباشر (.exe)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink.exe) · [حزمة ZIP](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-windows-x64.zip) |
 | **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل مباشر (.tar.gz)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-linux-x64.tar.gz) |
 | **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل مباشر (.apk)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk) |
-| **macOS** | `DeskLink-macos.tar.gz` *(يتطلب بناءً على macOS)* | [صفحة الإصدارات](https://github.com/Amr603241/DeskLink/releases/latest) |
-| **iPhone (iOS)** | واجهة Safari PWA الفورية + `DeskLink-ios-unsigned.ipa` *(يتطلب Xcode)* | [صفحة الإصدارات](https://github.com/Amr603241/DeskLink/releases/latest) |
 
-> **تشغيل فوري على الهاتف (Android & iPhone):** يقدّم خادم `DeskLink` واجهة تحكم WebRTC متجاوبة مدمجة ([mobile.html](server/static/mobile.html)) بمجرد فتح عنوان الخادم `http://<SERVER_IP>:9000` في متصفح الهاتف أو عبر تطبيق `mobile/`.
+> **تشغيل فوري على الهاتف:** يقدّم خادم `DeskLink` واجهة تحكم WebRTC متجاوبة مدمجة ([mobile.html](server/static/mobile.html)) بمجرد فتح عنوان الخادم `http://<SERVER_IP>:9000` في متصفح الهاتف أو عبر تطبيق `DeskLink-android.apk`.
 
 ---
 
@@ -87,11 +83,6 @@ cargo build --workspace --release
 - **`common/`**: البروتوكول المشترك (`SignalMessage`، `P2pControlMessage`، `InputEvent`).
 - **`mobile/`**: مشروع تطبيق الهاتف (Flutter / WebView).
 - **`deploy/`**: ملفات النشر الجاهزة عبر Docker + Caddy + coturn ([دليل النشر](deploy/README.md)).
-
-### macOS
-```bash
-cargo build --workspace --release
-```
 
 ### تطبيق الهاتف (`mobile/`)
 ```bash
