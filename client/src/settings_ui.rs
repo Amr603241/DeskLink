@@ -558,6 +558,38 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                             let _ = sv.cmd_tx.send(UiCommand::RefreshPortForwarding);
                         }
                     });
+                    ui.add_space(12.0);
+                    settings_card(ui).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.strong(ar("واجهة الأتمتة المحلية (n8n / Webhook API)"));
+                        ui.add_space(6.0);
+                        ui.checkbox(
+                            &mut sv.storage.local_api_enabled,
+                            ar("تفعيل خادم API المحلي (GET /api/status · POST /api/wake)"),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label(ar("المنفذ:"));
+                            let mut port_str = sv.storage.local_api_port.to_string();
+                            if ui.add(egui::TextEdit::singleline(&mut port_str).desired_width(80.0)).changed() {
+                                if let Ok(p) = port_str.parse::<u16>() {
+                                    sv.storage.local_api_port = p;
+                                }
+                            }
+                            ui.label(ar("رمز Bearer Token:"));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut sv.storage.local_api_token)
+                                    .password(true)
+                                    .desired_width(180.0),
+                            );
+                            if ui.button(ar("توليد رمز")).clicked() {
+                                let ts = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_nanos())
+                                    .unwrap_or(12345);
+                                sv.storage.local_api_token = format!("dlk_{ts:x}");
+                            }
+                        });
+                    });
                 }
 
                 SettingsSection::FileTransfer => {

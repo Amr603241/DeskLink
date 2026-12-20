@@ -1,5 +1,6 @@
 use super::file_transfer::{
-    get_or_create_upload_file, list_host_directory, sanitize_file_name, stream_host_file_download,
+    apply_remote_clipboard_image, get_or_create_upload_file, list_host_directory,
+    sanitize_file_name, stream_host_file_download,
 };
 use super::*;
 
@@ -102,12 +103,18 @@ pub(super) async fn start_host_webrtc(
 
     let monitor_index = Arc::new(AtomicUsize::new(0));
     let quality_flag = Arc::new(AtomicU8::new(encode_quality_flag(StreamQuality::Balanced)));
+    let video_paused = Arc::new(AtomicBool::new(false));
+    let privacy_guard = Arc::new(TokioMutex::new(
+        None::<crate::privacy_screen::PrivacyScreenGuard>,
+    ));
     let uploads = Arc::new(TokioMutex::new(HashMap::<u64, fs::File>::new()));
     let frame_seq = Arc::new(AtomicU32::new(1));
 
     let stop_dc = Arc::clone(&stop_flag);
     let mon_dc = Arc::clone(&monitor_index);
     let qual_dc = Arc::clone(&quality_flag);
+    let paused_dc = Arc::clone(&video_paused);
+    let priv_dc = Arc::clone(&privacy_guard);
     let enigo_dc = enigo_tx.clone();
     let uploads_dc = Arc::clone(&uploads);
     let perms_dc = permissions.clone();
@@ -123,6 +130,8 @@ pub(super) async fn start_host_webrtc(
         let stop = Arc::clone(&stop_dc);
         let mon = Arc::clone(&mon_dc);
         let qual = Arc::clone(&qual_dc);
+        let paused = Arc::clone(&paused_dc);
+        let priv_g = Arc::clone(&priv_dc);
         let enigo = enigo_dc.clone();
         let uploads = Arc::clone(&uploads_dc);
         let perms = perms_dc.clone();
@@ -141,7 +150,7 @@ pub(super) async fn start_host_webrtc(
                         info!("Host video DataChannel opened");
                         let _sleep_guard = SleepInhibitGuard::acquire();
                         let (frame_tx, mut frame_rx) = tokio::sync::watch::channel(None);
-                        spawn_capture_thread(frame_tx, Arc::clone(&stop), mon, qual);
+                        spawn_capture_thread(frame_tx, Arc::clone(&stop), paused, mon, qual);
 
                         while !stop.load(Ordering::Relaxed) {
                             if frame_rx.changed().await.is_err() {
@@ -191,6 +200,8 @@ pub(super) async fn start_host_webrtc(
                     let enigo = enigo.clone();
                     let mon = Arc::clone(&mon);
                     let qual = Arc::clone(&qual);
+                    let paused_msg = Arc::clone(&paused);
+                    let priv_msg = Arc::clone(&priv_g);
                     let uploads = Arc::clone(&uploads);
                     let perms = perms.clone();
                     let evt = evt.clone();
@@ -213,6 +224,8 @@ pub(super) async fn start_host_webrtc(
                             &enigo,
                             &mon,
                             &qual,
+                            &paused_msg,
+                            &priv_msg,
                             &uploads,
                             &confirms_msg,
                             &cfg_msg,
@@ -260,6 +273,8 @@ async fn handle_host_control_message(
     enigo_tx: &std_mpsc::SyncSender<InputCommand>,
     monitor_index: &Arc<AtomicUsize>,
     quality_flag: &Arc<AtomicU8>,
+    video_paused: &Arc<AtomicBool>,
+    privacy_guard: &Arc<TokioMutex<Option<crate::privacy_screen::PrivacyScreenGuard>>>,
     uploads: &Arc<TokioMutex<HashMap<u64, fs::File>>>,
     confirms: &Arc<TokioMutex<HashMap<u64, (String, Vec<Vec<u8>>, Option<bool>)>>>,
     cfg: &BackendConfig,
@@ -297,12 +312,41 @@ async fn handle_host_control_message(
         }
         P2pControlMessage::SetPrivacyMode(enabled) => {
             if permissions.allow_system_control {
+                {
+                    let mut guard = privacy_guard.lock().await;
+                    if enabled {
+                        if guard.is_none() {
+                            *guard = Some(crate::privacy_screen::PrivacyScreenGuard::activate());
+                        }
+                    } else {
+                        *guard = None;
+                    }
+                }
                 let _ = evt_tx.send(BackendEvent::PrivacyModeChanged {
                     peer_id: peer_id.clone(),
                     enabled,
                 });
                 egui_ctx.request_repaint();
             }
+        }
+        P2pControlMessage::SetVideoPaused { paused } => {
+            video_paused.store(paused, Ordering::Relaxed);
+        }
+        P2pControlMessage::TerminalExecRequest { command } => {
+            if !permissions.allow_terminal && !permissions.allow_system_control {
+                let resp = P2pControlMessage::TerminalOutput {
+                    stdout: String::new(),
+                    stderr: "صلاحية الطرفية غير مفعلة على المضيف".into(),
+                    exit_code: Some(-1),
+                };
+                send_dc_control(dc_out, &resp).await;
+                return;
+            }
+            let dc_term = Arc::clone(dc_out);
+            tokio::spawn(async move {
+                let resp = execute_terminal_command(&command).await;
+                send_dc_control(&dc_term, &resp).await;
+            });
         }
         P2pControlMessage::SetAudioMuted(_) => {}
         P2pControlMessage::WhiteboardStroke { points, color } => {
@@ -460,10 +504,51 @@ async fn handle_host_control_message(
                 .await;
             });
         }
+        P2pControlMessage::ClipboardImage { png_bytes, .. } => {
+            if permissions.allow_clipboard {
+                tokio::task::spawn_blocking(move || apply_remote_clipboard_image(png_bytes));
+            }
+        }
         P2pControlMessage::ListDirResponse { .. }
         | P2pControlMessage::SystemStatsResponse { .. }
         | P2pControlMessage::KillProcessResponse { .. }
+        | P2pControlMessage::TerminalOutput { .. }
         | P2pControlMessage::Pong { .. } => {}
+    }
+}
+
+async fn execute_terminal_command(command: &str) -> P2pControlMessage {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut c = tokio::process::Command::new("powershell");
+        c.args(["-NoProfile", "-Command", command]);
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", command]);
+        c
+    };
+
+    match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
+        Ok(Ok(out)) => P2pControlMessage::TerminalOutput {
+            stdout: String::from_utf8_lossy(&out.stdout).to_string(),
+            stderr: String::from_utf8_lossy(&out.stderr).to_string(),
+            exit_code: out.status.code(),
+        },
+        Ok(Err(err)) => P2pControlMessage::TerminalOutput {
+            stdout: String::new(),
+            stderr: format!("تعذر تنفيذ الأمر: {err}"),
+            exit_code: Some(-1),
+        },
+        Err(_) => P2pControlMessage::TerminalOutput {
+            stdout: String::new(),
+            stderr: "انتهت مهلة تنفيذ الأمر (15 ثانية)".into(),
+            exit_code: Some(-1),
+        },
     }
 }
 

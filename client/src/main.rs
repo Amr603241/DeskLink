@@ -12,8 +12,10 @@ mod icon;
 mod i18n;
 mod input_inject;
 mod license;
+mod local_api;
 mod net_auto;
 mod port_forward;
+mod privacy_screen;
 mod recorder;
 mod settings_ui;
 mod storage;
@@ -160,6 +162,11 @@ fn main() -> eframe::Result<()> {
     }
 
     install_panic_hook();
+
+    let startup_cfg = storage::ClientStorage::load();
+    if startup_cfg.local_api_enabled {
+        local_api::spawn_local_api(startup_cfg.local_api_port, startup_cfg.local_api_token);
+    }
 
     let log_file = std::env::var_os("LOCALAPPDATA").and_then(|local| {
         let dir = std::path::PathBuf::from(local).join("DeskLink");

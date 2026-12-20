@@ -7,7 +7,7 @@
 **منصة تحكم عن بُعد سريعة وآمنة ومجانية بالكامل بلغة Rust و WebRTC — بدون حسابات سحابية وبدون تتبع**  
 *Fast, Secure, Self-Hosted Multi-Platform Remote Desktop built with Rust & WebRTC — Zero Cloud Accounts, Zero Telemetry*
 
-[![Release](https://img.shields.io/badge/Release-v1.0.2-EF443B?style=for-the-badge)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.0.4-EF443B?style=for-the-badge)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![WebRTC](https://img.shields.io/badge/Transport-WebRTC%20P2P-0284C7?style=for-the-badge)](https://webrtc.org/)
@@ -34,7 +34,7 @@
   curl -fsSL https://raw.githubusercontent.com/Amr603241/DeskLink/main/install.sh | bash
   ```
 
-### التحميل المباشر للحزم (Direct Downloads — `v1.0.2`)
+### التحميل المباشر للحزم (Direct Downloads — `v1.0.4`)
 
 | المنصة (Platform) | الحزمة الجاهزة (Release Asset) | رابط التحميل المباشر | ملاحظات التشغيل |
 | :--- | :--- | :--- | :--- |
@@ -54,12 +54,16 @@
 | **واجهة عربية `RTL` كاملة + إنجليزية `100%`** | ✅ | جزئي | جزئي | ❌ |
 | **تطبيق أندرويد أصلي (`APK`) + واجهة `WebRTC PWA`** | ✅ | APK فقط | APK فقط | PWA فقط |
 | **وضع `Touchpad` + `Pinch-to-Zoom` + `FAB` عائم + شريط مفاتيح** | ✅ | ✅ | ✅ | أساسي |
-| **أوضاع البث (`Maxxing` / `Balanced` / `Data Saver`) + `Frame Diff`** | ✅ | ✅ | ✅ | ✅ |
+| **أوضاع البث (`Maxxing` / `Balanced` / `Data Saver`) + `Dirty Rects 8x8`** | ✅ | ✅ | ✅ | ✅ |
+| **وضع الطرفية الصامت (`Headless Terminal`) بدون بث فيديو** | ✅ | ❌ | ❌ | ✅ |
+| **شاشة الخصوصية الحقيقية (`Privacy Screen`) + حجب الإدخال المحلي** | ✅ | ✅ | ✅ | ❌ |
+| **الحافظة الغنية للصور (`Rich Image Clipboard` حتى `2 MB`)** | ✅ | ✅ | ✅ | ❌ |
+| **تعدد الشاشات (`Multi-Monitor Side-by-Side / PiP`) + الطباعة عن بُعد** | ✅ | ✅ | ✅ | ❌ |
 | **إسقاط الملفات الثلاثي (`3-Zone Drop`: Downloads / Desktop / Clipboard)** | ✅ | ❌ | ❌ | ✅ |
 | **مراقب النظام والعمليات (`CPU / RAM / Disk` + إنهاء التطبيقات)** | ✅ | ❌ | جزئي | ✅ |
-| **السبورة التفاعلية + الليزر + سجل تدقيق `CSV`** | ✅ | سبورة فقط | سبورة فقط | ❌ |
-| **أوامر `CLI` (`status` / `connect` / `wake`) + منع السكون** | ✅ | محدود | محدود | ✅ |
-| **تشفير `PBKDF2` + حماية `Rate Limiting` + ترخيص `Ed25519`** | ✅ | مغلق | مغلق | Tailscale ACL |
+| **السبورة التفاعلية + الليزر + تسجيل `MP4` مع طوابع زمنية + `CSV`** | ✅ | سبورة فقط | سبورة فقط | ❌ |
+| **واجهة الأتمتة المحلية (`Local API / n8n Webhook`) + `CLI`** | ✅ | محدود | محدود | ✅ |
+| **تشفير `PBKDF2` + صلاحيات دقيقة (`RBAC`) + ترخيص `Ed25519`** | ✅ | مغلق | مغلق | Tailscale ACL |
 
 ---
 
@@ -89,7 +93,12 @@ flowchart LR
 ## الميزات الرئيسية (Key Features)
 
 - **الاتصال الذكي بضغطة واحدة:** يختار تلقائياً المسار الأسرع (`LAN` ← `Tailscale` ← `WebRTC P2P` ← `TURN/Relay`)، مع ربط `Tailscale` التلقائي وروابط دعوة سريعة `desklink://connect?...` ورابط فوري لواجهة الهاتف `http://<IP>:9000`.
-- **أداء عالٍ بدون تجمّد:** تخطي الإطارات الساكنة (`Frame Diff`) مع إعادة إرسال دوري كل `1.5s`، إسقاط الإطارات المتأخرة (`Backpressure`)، ومنع سكون الجهاز المضيف تلقائياً أثناء الجلسة (`Sleep Inhibit`).
+- **أداء عالٍ بدون تجمّد (`Dirty Rects 8x8`):** تخطي الإطارات الساكنة وكشف المناطق المتغيرة على مستوى كتل `8x8` مع إعادة إرسال دوري كل `1.5s`، إسقاط الإطارات المتأخرة (`Backpressure`)، ومنع سكون الجهاز المضيف تلقائياً أثناء الجلسة (`Sleep Inhibit`).
+- **وضع الطرفية الصامت (`Headless Terminal`):** تنفيذ الأوامر عن بُعد (`PowerShell` / `CMD` / `sh`) وتصفح الملفات عبر قناة `control` **دون تشغيل بث الفيديو** لتوفير استهلاك الشبكة والمعالج.
+- **شاشة الخصوصية الحقيقية (`Privacy Screen`):** تغطية شاشة المضيف وحجب الإدخال المحلي بأمان، مع حارس استعادة تلقائي (`Drop` guard) عند انقطاع الجلسة أو الضغط على اختصار الطوارئ (`Esc` / `Ctrl+Alt+Del`).
+- **صلاحيات دقيقة (`Granular Permissions`):** قوالب جاهزة (`FullAccess` / `SupportNoFiles` / `Default` / `ViewOnly`) مع نافذة موافقة تفصيلية للتحكم والملفات والصوت والحافظة.
+- **الحافظة الغنية وتعدد الشاشات والطباعة:** مزامنة الصور حتى `2 MB` بجانب النصوص، عرض عدة شاشات (`Side-by-Side` أو `PiP`)، وإرسال مهام الطباعة عن بُعد إلى طابعة المتحكم.
+- **ترقية مسجّل الجلسات (`Timestamps + MP4`):** تسجيل الجلسات مع طوابع زمنية دقيقة وتحويل تلقائي إلى `MP4` عند توفر `ffmpeg`.
 - **أوضاع البث الفورية:** تبديل مباشر أثناء الجلسة بين **`Data Saver`**، **`Balanced`**، و**`Maxxing`** دون قطع الاتصال.
 - **إسقاط الملفات الثلاثي (`3-Zone File Drop`):** سحب أي ملف فوق نافذة الجلسة يعرض 3 مناطق واضحة للإرسال إلى **التنزيلات** أو **سطح المكتب** أو **الحافظة** مباشرة.
 - **تطبيق أندرويد احترافي (`DeskLink-android.apk`):**
@@ -114,6 +123,23 @@ DeskLink connect 401523314
 
 # إرسال حزمة Wake-on-LAN لجهاز محفوظ بالاسم أو بعنوان MAC مباشرة
 DeskLink wake AA:BB:CC:DD:EE:FF
+```
+
+---
+
+## واجهة الأتمتة المحلية (`Local API / n8n Webhook`)
+
+يوفر DeskLink خادم HTTP محلي خفيف على العنوان الافتراضي **`127.0.0.1:9099`** (معطّل افتراضياً ويمكن تفعيله وتوليد رمز الأمان الخاص به من **الإعدادات ← الاتصال**). تُوثّق جميع الطلبات عبر الهيدر `Authorization: Bearer <TOKEN>`.
+
+```bash
+# 1. قراءة حالة الجهاز والموارد وعنوان الشبكة (GET /api/status)
+curl -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:9099/api/status
+
+# 2. إيقاظ جهاز محفوظ أو بعنوان MAC عبر Wake-on-LAN (POST /api/wake)
+curl -X POST http://127.0.0.1:9099/api/wake \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"target":"AA:BB:CC:DD:EE:FF"}'
 ```
 
 ---

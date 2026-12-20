@@ -1,4 +1,4 @@
-use super::file_transfer::sanitize_file_name;
+use super::file_transfer::{apply_remote_clipboard_image, sanitize_file_name, trigger_local_print};
 use super::*;
 use crate::audio::spawn_audio_playback_thread;
 use crate::webrtc_peer::{create_viewer_channels, FrameReassembler};
@@ -384,6 +384,25 @@ async fn handle_viewer_control_message(
                 message,
             });
             egui_ctx.request_repaint();
+        }
+        P2pControlMessage::TerminalOutput {
+            stdout,
+            stderr,
+            exit_code,
+        } => {
+            let _ = evt_tx.send(BackendEvent::TerminalOutputReceived {
+                peer_id: peer_id.clone(),
+                stdout,
+                stderr,
+                exit_code,
+            });
+            egui_ctx.request_repaint();
+        }
+        P2pControlMessage::ClipboardImage { png_bytes, .. } => {
+            tokio::task::spawn_blocking(move || apply_remote_clipboard_image(png_bytes));
+        }
+        P2pControlMessage::PrintFileRequest { file_name, data } => {
+            tokio::task::spawn_blocking(move || trigger_local_print(&file_name, &data));
         }
         _ => {}
     }

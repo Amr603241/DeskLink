@@ -197,6 +197,56 @@ pub(super) fn get_or_create_upload_file<'a>(
 }
 
 
+pub(super) const MAX_CLIPBOARD_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+
+pub(super) fn apply_remote_clipboard_image(png_bytes: Vec<u8>) {
+    if png_bytes.is_empty() || png_bytes.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+        warn!(len = png_bytes.len(), "Ignored oversized or empty clipboard image");
+        return;
+    }
+    let Ok(img) = image::load_from_memory(&png_bytes) else {
+        warn!("Failed to decode incoming clipboard PNG image");
+        return;
+    };
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if let Ok(mut cb) = arboard::Clipboard::new() {
+        let _ = cb.set_image(arboard::ImageData {
+            width: w as usize,
+            height: h as usize,
+            bytes: std::borrow::Cow::Owned(rgba.into_raw()),
+        });
+    }
+}
+
+pub(super) fn trigger_local_print(file_name: &str, data: &[u8]) {
+    if data.is_empty() || data.len() > 10 * 1024 * 1024 {
+        return;
+    }
+    let temp_path = std::env::temp_dir().join(sanitize_file_name(file_name));
+    if fs::write(&temp_path, data).is_err() {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let path_s = temp_path.to_string_lossy().replace('\'', "''");
+        let _ = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!("Start-Process -FilePath '{path_s}' -Verb Print"),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = std::process::Command::new("lp").arg(&temp_path).spawn();
+    }
+}
+
 pub(super) fn is_safe_host_path(path: &Path) -> bool {
     if path
         .components()

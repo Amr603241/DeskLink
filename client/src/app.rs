@@ -76,6 +76,13 @@ pub(crate) enum ScaleMode {
     Original,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MonitorViewMode {
+    Single,
+    SideBySide,
+    PictureInPicture,
+}
+
 pub(crate) struct PendingRequest {
     pub(crate) from: DeviceId,
     pub(crate) caller_name: String,
@@ -137,6 +144,7 @@ pub(crate) struct SessionTabState {
     pub(crate) viewer_input_enabled: bool,
     pub(crate) keyboard_layout: KeyboardLayoutMode,
     pub(crate) active_monitor: usize,
+    pub(crate) monitor_view_mode: MonitorViewMode,
     pub(crate) scale_mode: ScaleMode,
     pub(crate) stream_quality: StreamQuality,
     pub(crate) is_recording: bool,
@@ -180,6 +188,10 @@ pub(crate) struct SessionTabState {
     pub(crate) show_system_monitor: bool,
     pub(crate) remote_system_stats: Option<SystemStats>,
     pub(crate) process_search_query: String,
+    pub(crate) show_terminal_modal: bool,
+    pub(crate) terminal_input: String,
+    pub(crate) terminal_history: Vec<String>,
+    pub(crate) video_paused: bool,
     pub(crate) show_hud_details: bool,
     pub(crate) ping_ms: Option<u32>,
     pub(crate) show_live_sys_bar: bool,
@@ -200,6 +212,7 @@ impl SessionTabState {
             viewer_input_enabled: allow_input,
             keyboard_layout: KeyboardLayoutMode::Auto,
             active_monitor: 1,
+            monitor_view_mode: MonitorViewMode::Single,
             scale_mode: ScaleMode::Fit,
             stream_quality: StreamQuality::Balanced,
             is_recording: false,
@@ -239,6 +252,10 @@ impl SessionTabState {
             show_system_monitor: false,
             remote_system_stats: None,
             process_search_query: String::new(),
+            show_terminal_modal: false,
+            terminal_input: String::new(),
+            terminal_history: Vec::new(),
+            video_paused: false,
             show_hud_details: false,
             ping_ms: None,
             show_live_sys_bar: true,
@@ -907,6 +924,24 @@ impl DeskLinkApp {
                 BackendEvent::PingRtt { peer_id, rtt_ms } => {
                     if let Some(sess) = self.sessions.get_mut(&peer_id) {
                         sess.ping_ms = Some(rtt_ms);
+                    }
+                }
+                BackendEvent::TerminalOutputReceived {
+                    peer_id,
+                    stdout,
+                    stderr,
+                    exit_code,
+                } => {
+                    if let Some(sess) = self.sessions.get_mut(&peer_id) {
+                        if !stdout.trim().is_empty() {
+                            sess.terminal_history.push(stdout.trim_end().to_string());
+                        }
+                        if !stderr.trim().is_empty() {
+                            sess.terminal_history.push(format!("[ERR] {}", stderr.trim_end()));
+                        }
+                        if let Some(code) = exit_code {
+                            sess.terminal_history.push(format!("[exit {code}]"));
+                        }
                     }
                 }
                 BackendEvent::SystemStatsReceived { peer_id, stats } => {

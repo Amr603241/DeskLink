@@ -483,12 +483,13 @@ impl DeskLinkApp {
                         });
 
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(ar("ملف الصلاحيات:"));
                         for (prof, lbl) in [
                             (PermissionProfile::FullAccess, "وصول كامل"),
+                            (PermissionProfile::SupportNoFiles, "دعم فني بدون ملفات"),
                             (PermissionProfile::Default, "افتراضي"),
-                            (PermissionProfile::ScreenSharing, "مشاهدة فقط"),
+                            (PermissionProfile::ViewOnly, "مشاهدة فقط"),
                         ] {
                             if ui
                                 .selectable_label(req.profile == prof, ar(lbl))
@@ -515,8 +516,12 @@ impl DeskLinkApp {
                     );
                     ui.checkbox(&mut req.permissions.allow_audio, ar("السماح بنقل الصوت"));
                     ui.checkbox(
+                        &mut req.permissions.allow_terminal,
+                        ar("السماح بالطرفية الصامتة (Terminal)"),
+                    );
+                    ui.checkbox(
                         &mut req.permissions.allow_system_control,
-                        ar("السماح بقفل الشاشة وإعادة التشغيل وحجبها"),
+                        ar("السماح بقفل الشاشة وإعادة التشغيل وحجبها (الخصوصية)"),
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -686,6 +691,37 @@ impl DeskLinkApp {
                                     peer_id: active_peer.clone(),
                                     msg: P2pControlMessage::Input(InputEvent::KeyUp { key: "v".into(), modifiers: ctrl }),
                                 });
+                            }
+                            if ui.button(ar("🖼 إرسال صورة الحافظة")).clicked() {
+                                if let Ok(mut cb) = arboard::Clipboard::new() {
+                                    if let Ok(img) = cb.get_image() {
+                                        if let Some(rgba) = image::RgbaImage::from_raw(
+                                            img.width as u32,
+                                            img.height as u32,
+                                            img.bytes.into_owned(),
+                                        ) {
+                                            let mut png_bytes = Vec::new();
+                                            let mut cursor = std::io::Cursor::new(&mut png_bytes);
+                                            if image::DynamicImage::ImageRgba8(rgba)
+                                                .write_to(&mut cursor, image::ImageFormat::Png)
+                                                .is_ok()
+                                                && png_bytes.len() <= 2 * 1024 * 1024
+                                            {
+                                                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                                    peer_id: active_peer.clone(),
+                                                    msg: P2pControlMessage::ClipboardImage {
+                                                        width: img.width as u32,
+                                                        height: img.height as u32,
+                                                        png_bytes,
+                                                    },
+                                                });
+                                                self.status_banner = Some("تم إرسال صورة الحافظة إلى الجهاز البعيد".into());
+                                            } else {
+                                                self.status_banner = Some("حجم صورة الحافظة يتجاوز الحد الأقصى (2 MB)".into());
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         });
                         ui.separator();
@@ -1068,6 +1104,69 @@ impl DeskLinkApp {
         }
         if refresh_local {
             self.refresh_local_dir();
+        }
+
+        // 8. Headless Terminal Modal
+        if let ActiveTab::Session(active_peer) = self.active_tab.clone() {
+            let term_open = self
+                .sessions
+                .get(&active_peer)
+                .map(|s| s.show_terminal_modal)
+                .unwrap_or(false);
+            if term_open {
+                let mut open = true;
+                egui::Window::new(ar("💻 الطرفية الصامتة (Headless Terminal)"))
+                    .open(&mut open)
+                    .resizable(true)
+                    .default_size([560.0, 380.0])
+                    .show(ctx, |ui| {
+                        if let Some(sess) = self.sessions.get_mut(&active_peer) {
+                            ui.horizontal(|ui| {
+                                if ui.checkbox(&mut sess.video_paused, ar("إيقاف بث الفيديو (توفير الشبكة)")).changed() {
+                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                        peer_id: active_peer.clone(),
+                                        msg: P2pControlMessage::SetVideoPaused { paused: sess.video_paused },
+                                    });
+                                }
+                                if ui.button(ar("مسح السجل")).clicked() {
+                                    sess.terminal_history.clear();
+                                }
+                            });
+                            ui.separator();
+                            egui::ScrollArea::vertical()
+                                .max_height(250.0)
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    for line in &sess.terminal_history {
+                                        ui.monospace(line);
+                                    }
+                                });
+                            ui.separator();
+                            ui.horizontal(|ui| {
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut sess.terminal_input)
+                                        .desired_width(ui.available_width() - 80.0)
+                                        .hint_text(ar("أدخل أمر PowerShell / Shell...")),
+                                );
+                                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if (ui.button(ar("تنفيذ")).clicked() || enter) && !sess.terminal_input.trim().is_empty() {
+                                    let cmd = sess.terminal_input.trim().to_string();
+                                    sess.terminal_history.push(format!("> {cmd}"));
+                                    sess.terminal_input.clear();
+                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                        peer_id: active_peer.clone(),
+                                        msg: P2pControlMessage::TerminalExecRequest { command: cmd },
+                                    });
+                                }
+                            });
+                        }
+                    });
+                if !open {
+                    if let Some(s) = self.sessions.get_mut(&active_peer) {
+                        s.show_terminal_modal = false;
+                    }
+                }
+            }
         }
     }
 

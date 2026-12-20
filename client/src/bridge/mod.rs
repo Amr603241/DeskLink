@@ -256,6 +256,12 @@ pub enum BackendEvent {
         peer_id: DeviceId,
         rtt_ms: u32,
     },
+    TerminalOutputReceived {
+        peer_id: DeviceId,
+        stdout: String,
+        stderr: String,
+        exit_code: Option<i32>,
+    },
     ErrorMessage(String),
 }
 

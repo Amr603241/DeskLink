@@ -123,6 +123,22 @@ pub enum P2pControlMessage {
     Pong {
         ts_ms: u64,
     },
+    SetVideoPaused {
+        paused: bool,
+    },
+    TerminalExecRequest {
+        command: String,
+    },
+    TerminalOutput {
+        stdout: String,
+        stderr: String,
+        exit_code: Option<i32>,
+    },
+    ClipboardImage {
+        width: u32,
+        height: u32,
+        png_bytes: Vec<u8>,
+    },
 }
 
 #[cfg(test)]
@@ -145,6 +161,24 @@ mod tests {
         let ping = P2pControlMessage::Ping { ts_ms: 123456789 };
         let p_json = serde_json::to_vec(&ping).unwrap();
         assert_eq!(serde_json::from_slice::<P2pControlMessage>(&p_json).unwrap(), ping);
+
+        let term = P2pControlMessage::TerminalExecRequest {
+            command: "whoami".into(),
+        };
+        let t_json = serde_json::to_vec(&term).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&t_json).unwrap(), term);
+
+        let paused = P2pControlMessage::SetVideoPaused { paused: true };
+        let v_json = serde_json::to_vec(&paused).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&v_json).unwrap(), paused);
+
+        let img = P2pControlMessage::ClipboardImage {
+            width: 2,
+            height: 2,
+            png_bytes: vec![137, 80, 78, 71],
+        };
+        let i_json = serde_json::to_vec(&img).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&i_json).unwrap(), img);
     }
 
     #[test]
@@ -165,6 +199,24 @@ mod tests {
         let ping = P2pControlMessage::Ping { ts_ms: 123456789 };
         let p_json = serde_json::to_vec(&ping).unwrap();
         assert_eq!(serde_json::from_slice::<P2pControlMessage>(&p_json).unwrap(), ping);
+
+        let term = P2pControlMessage::TerminalExecRequest {
+            command: "whoami".into(),
+        };
+        let t_json = serde_json::to_vec(&term).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&t_json).unwrap(), term);
+
+        let paused = P2pControlMessage::SetVideoPaused { paused: true };
+        let v_json = serde_json::to_vec(&paused).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&v_json).unwrap(), paused);
+
+        let img = P2pControlMessage::ClipboardImage {
+            width: 2,
+            height: 2,
+            png_bytes: vec![137, 80, 78, 71],
+        };
+        let i_json = serde_json::to_vec(&img).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&i_json).unwrap(), img);
     }
 
     #[test]
@@ -193,5 +245,23 @@ mod tests {
         let ping = P2pControlMessage::Ping { ts_ms: 123456789 };
         let p_json = serde_json::to_vec(&ping).unwrap();
         assert_eq!(serde_json::from_slice::<P2pControlMessage>(&p_json).unwrap(), ping);
+
+        let term = P2pControlMessage::TerminalExecRequest {
+            command: "whoami".into(),
+        };
+        let t_json = serde_json::to_vec(&term).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&t_json).unwrap(), term);
+
+        let paused = P2pControlMessage::SetVideoPaused { paused: true };
+        let v_json = serde_json::to_vec(&paused).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&v_json).unwrap(), paused);
+
+        let img = P2pControlMessage::ClipboardImage {
+            width: 2,
+            height: 2,
+            png_bytes: vec![137, 80, 78, 71],
+        };
+        let i_json = serde_json::to_vec(&img).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&i_json).unwrap(), img);
     }
 }

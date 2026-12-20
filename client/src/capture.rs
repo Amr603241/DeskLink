@@ -34,6 +34,69 @@ pub fn decode_quality_flag(v: u8) -> StreamQuality {
 /// Resend a static frame periodically so newly connected viewers receive an initial image.
 const STATIC_FRAME_RESEND_INTERVAL: Duration = Duration::from_millis(1500);
 
+/// A changed rectangular region `(x, y, w, h)` in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DirtyRect {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Computes changed `grid x grid` tile rectangles between two RGB24 buffers.
+pub(crate) fn compute_dirty_rects(
+    prev_rgb: &[u8],
+    cur_rgb: &[u8],
+    width: usize,
+    height: usize,
+    grid: usize,
+) -> Vec<DirtyRect> {
+    let grid = grid.max(1);
+    if prev_rgb.len() != cur_rgb.len() || width == 0 || height == 0 {
+        return vec![DirtyRect {
+            x: 0,
+            y: 0,
+            w: width as u32,
+            h: height as u32,
+        }];
+    }
+    let tile_w = (width / grid).max(1);
+    let tile_h = (height / grid).max(1);
+    let mut dirty = Vec::new();
+    for ty in 0..grid {
+        let y0 = ty * tile_h;
+        if y0 >= height {
+            break;
+        }
+        let y1 = if ty + 1 == grid { height } else { (y0 + tile_h).min(height) };
+        for tx in 0..grid {
+            let x0 = tx * tile_w;
+            if x0 >= width {
+                break;
+            }
+            let x1 = if tx + 1 == grid { width } else { (x0 + tile_w).min(width) };
+            let mut changed = false;
+            for y in y0..y1 {
+                let start = (y * width + x0) * 3;
+                let end = (y * width + x1) * 3;
+                if prev_rgb.get(start..end) != cur_rgb.get(start..end) {
+                    changed = true;
+                    break;
+                }
+            }
+            if changed {
+                dirty.push(DirtyRect {
+                    x: x0 as u32,
+                    y: y0 as u32,
+                    w: (x1 - x0) as u32,
+                    h: (y1 - y0) as u32,
+                });
+            }
+        }
+    }
+    dirty
+}
+
 /// Fast 64-bit fingerprint over the active BGRA pixel region (ignoring stride padding).
 pub(crate) fn fast_bgra_frame_hash(
     frame: &[u8],
@@ -107,6 +170,7 @@ impl FrameDiffTracker {
 pub fn spawn_capture_thread(
     frame_tx: tokio::sync::watch::Sender<Option<CapturedFrame>>,
     stop_flag: Arc<AtomicBool>,
+    paused_flag: Arc<AtomicBool>,
     monitor_index: Arc<AtomicUsize>,
     quality_flag: Arc<AtomicU8>,
 ) -> thread::JoinHandle<()> {
@@ -117,10 +181,15 @@ pub fn spawn_capture_thread(
         };
 
         let mut rgb_buf = Vec::with_capacity((width * height * 3) as usize);
+        let mut prev_rgb_buf = Vec::with_capacity((width * height * 3) as usize);
         let mut jpeg_buf = Vec::with_capacity(128 * 1024);
         let mut diff_tracker = FrameDiffTracker::new();
 
         while !stop_flag.load(Ordering::Relaxed) {
+            if paused_flag.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
             let requested_idx = monitor_index.load(Ordering::Relaxed);
             if requested_idx != active_idx {
                 if let Some((new_cap, nw, nh)) = create_capturer(requested_idx) {
@@ -187,8 +256,25 @@ pub fn spawn_capture_thread(
                         }
                     }
 
+                    let dirty = compute_dirty_rects(
+                        &prev_rgb_buf,
+                        &rgb_buf,
+                        out_w as usize,
+                        out_h as usize,
+                        8,
+                    );
+                    let total_tiles = 64usize;
+                    let adaptive_q = if dirty.len() <= 8 && quality_mode != StreamQuality::HighQuality {
+                        jpeg_quality.saturating_sub(6).max(30)
+                    } else {
+                        jpeg_quality
+                    };
+                    prev_rgb_buf.resize(rgb_buf.len(), 0);
+                    prev_rgb_buf.copy_from_slice(&rgb_buf);
+                    let _ = total_tiles;
+
                     jpeg_buf.clear();
-                    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_buf, jpeg_quality);
+                    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_buf, adaptive_q);
                     if let Err(err) =
                         encoder.encode(&rgb_buf, out_w, out_h, ExtendedColorType::Rgb8)
                     {
@@ -317,5 +403,18 @@ mod tests {
         ));
         // Avoid unused mut warning in case frame_a is mutated later.
         frame_a[0] = 0x12;
+    }
+
+    #[test]
+    fn dirty_rects_detect_only_changed_tiles() {
+        let prev = vec![0u8; 16 * 16 * 3];
+        let mut cur = prev.clone();
+        assert!(compute_dirty_rects(&prev, &cur, 16, 16, 4).is_empty());
+
+        // Mutate a pixel in top-left tile (x=1, y=1)
+        cur[(16 + 1) * 3] = 255;
+        let rects = compute_dirty_rects(&prev, &cur, 16, 16, 4);
+        assert_eq!(rects.len(), 1);
+        assert_eq!(rects[0], DirtyRect { x: 0, y: 0, w: 4, h: 4 });
     }
 }

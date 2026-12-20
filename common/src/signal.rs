@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub enum PermissionProfile {
     Default,
     ScreenSharing,
+    ViewOnly,
+    SupportNoFiles,
     FullAccess,
 }
 
@@ -26,6 +28,9 @@ pub struct SessionPermissions {
     /// Allow lock screen / Ctrl+Alt+Del / privacy mode actions.
     #[serde(default = "default_true")]
     pub allow_system_control: bool,
+    /// Allow headless remote terminal execution.
+    #[serde(default)]
+    pub allow_terminal: bool,
 }
 
 fn default_true() -> bool {
@@ -41,13 +46,23 @@ impl SessionPermissions {
                 allow_file_transfer: true,
                 allow_audio: true,
                 allow_system_control: false,
+                allow_terminal: false,
             },
-            PermissionProfile::ScreenSharing => Self {
+            PermissionProfile::ScreenSharing | PermissionProfile::ViewOnly => Self {
                 allow_input: false,
                 allow_clipboard: false,
                 allow_file_transfer: false,
                 allow_audio: true,
                 allow_system_control: false,
+                allow_terminal: false,
+            },
+            PermissionProfile::SupportNoFiles => Self {
+                allow_input: true,
+                allow_clipboard: true,
+                allow_file_transfer: false,
+                allow_audio: true,
+                allow_system_control: false,
+                allow_terminal: true,
             },
             PermissionProfile::FullAccess => Self {
                 allow_input: true,
@@ -55,6 +70,7 @@ impl SessionPermissions {
                 allow_file_transfer: true,
                 allow_audio: true,
                 allow_system_control: true,
+                allow_terminal: true,
             },
         }
     }

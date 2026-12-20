@@ -1,6 +1,6 @@
 use crate::app::{
-    mark_ui_stage, ActiveTab, DeskLinkApp, KeyboardLayoutMode, ScaleMode, ToolbarMenu,
-    WhiteboardStroke, WhiteboardTool,
+    mark_ui_stage, ActiveTab, DeskLinkApp, KeyboardLayoutMode, MonitorViewMode, ScaleMode,
+    ToolbarMenu, WhiteboardStroke, WhiteboardTool,
 };
 use crate::arabic::ar;
 use crate::bridge::{SessionRole, UiCommand};
@@ -826,6 +826,53 @@ impl DeskLinkApp {
             }
         }
 
+        // Multi-Monitor Side-by-Side / Picture-in-Picture quick switcher overlay
+        let mon_mode = self
+            .sessions
+            .get(&peer_id)
+            .map(|s| (s.monitor_view_mode, s.active_monitor))
+            .unwrap_or((MonitorViewMode::Single, 1));
+        if mon_mode.0 != MonitorViewMode::Single {
+            let pip_w = if mon_mode.0 == MonitorViewMode::SideBySide { 220.0 } else { 170.0 };
+            let pip_rect = egui::Rect::from_min_size(
+                egui::pos2((rect.max.x - pip_w - 14.0).max(rect.min.x), (rect.max.y - 94.0).max(rect.min.y)),
+                egui::vec2(pip_w, 80.0),
+            );
+            ui.painter().rect_filled(
+                pip_rect,
+                8.0,
+                egui::Color32::from_rgba_unmultiplied(18, 20, 26, 225),
+            );
+            ui.painter().rect_stroke(
+                pip_rect,
+                8.0,
+                egui::Stroke::new(1.5_f32, ANYDESK_RED),
+            );
+            let next_mon = if mon_mode.1 >= 4 { 1 } else { mon_mode.1 + 1 };
+            let mode_lbl = if mon_mode.0 == MonitorViewMode::SideBySide {
+                format!("🖥 شاشة [{0}] | [{next_mon}] (انقر للتبديل)", mon_mode.1)
+            } else {
+                format!("PiP: شاشة [{next_mon}]")
+            };
+            ui.painter().text(
+                pip_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                ar(&mode_lbl),
+                egui::FontId::proportional(12.0),
+                egui::Color32::WHITE,
+            );
+            let pip_resp = ui.interact(pip_rect, ui.id().with(("pip_mon", peer_id)), egui::Sense::click());
+            if pip_resp.clicked() {
+                if let Some(s) = self.sessions.get_mut(&peer_id) {
+                    s.active_monitor = next_mon;
+                }
+                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                    peer_id: peer_id.clone(),
+                    msg: P2pControlMessage::SwitchMonitor,
+                });
+            }
+        }
+
         let whiteboard_blocking = whiteboard_active && whiteboard_tool != WhiteboardTool::Laser;
         if allow_input
             && !whiteboard_blocking
@@ -1173,6 +1220,24 @@ impl DeskLinkApp {
                                         close_menu = true;
                                     }
                                 });
+                                let cur_mon_mode = self
+                                    .sessions
+                                    .get(&peer_id)
+                                    .map(|s| s.monitor_view_mode)
+                                    .unwrap_or(MonitorViewMode::Single);
+                                ui.horizontal(|ui| {
+                                    for (mm, lbl) in [
+                                        (MonitorViewMode::Single, "شاشة واحدة"),
+                                        (MonitorViewMode::SideBySide, "جنباً إلى جنب"),
+                                        (MonitorViewMode::PictureInPicture, "PiP مصغّرة"),
+                                    ] {
+                                        if ui.radio(cur_mon_mode == mm, ar(lbl)).clicked() {
+                                            if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                                s.monitor_view_mode = mm;
+                                            }
+                                        }
+                                    }
+                                });
                                 ui.separator();
 
                                 ui.strong(ar("وضع العرض"));
@@ -1381,6 +1446,41 @@ impl DeskLinkApp {
                                 }
                             }
                             ToolbarMenu::Tools => {
+                                if (permissions.allow_terminal || permissions.allow_system_control)
+                                    && ui.button(ar("💻 الطرفية الصامتة (Terminal)")).clicked()
+                                {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.show_terminal_modal = !s.show_terminal_modal;
+                                    }
+                                    close_menu = true;
+                                }
+                                if permissions.allow_file_transfer
+                                    && ui.button(ar("🖨 طباعة عن بُعد (Remote Print)")).clicked()
+                                {
+                                    if let Some(path_str) = self.selected_local_file.clone() {
+                                        let path = self.local_dir.join(&path_str);
+                                        if let Ok(data) = std::fs::read(&path) {
+                                            if data.len() <= 10 * 1024 * 1024 {
+                                                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                                    peer_id: peer_id.clone(),
+                                                    msg: P2pControlMessage::PrintFileRequest {
+                                                        file_name: path_str,
+                                                        data,
+                                                    },
+                                                });
+                                                self.status_banner = Some("تم إرسال المستند للطباعة عن بُعد".into());
+                                            } else {
+                                                self.status_banner = Some("الملف أكبر من الحد المسموح للطباعة (10 MB)".into());
+                                            }
+                                        }
+                                    } else {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.show_file_transfer_modal = true;
+                                        }
+                                        self.status_banner = Some("اختر ملفاً محلياً من مدير الملفات ثم اضغط طباعة عن بُعد".into());
+                                    }
+                                    close_menu = true;
+                                }
                                 if permissions.allow_file_transfer
                                     && ui.button(ar("📁 مدير الملفات")).clicked()
                                 {

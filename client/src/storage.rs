@@ -128,7 +128,17 @@ pub struct ClientStorage {
     pub auto_clipboard_sync: bool,
     #[serde(default)]
     pub auto_start: bool,
+    #[serde(default)]
+    pub local_api_enabled: bool,
+    #[serde(default = "default_api_port")]
+    pub local_api_port: u16,
+    #[serde(default)]
+    pub local_api_token: String,
     pub sessions: Vec<SavedSession>,
+}
+
+fn default_api_port() -> u16 {
+    9099
 }
 
 fn default_true() -> bool {
@@ -229,6 +239,9 @@ impl Default for ClientStorage {
             license_key: String::new(),
             auto_clipboard_sync: true,
             auto_start: false,
+            local_api_enabled: false,
+            local_api_port: 9099,
+            local_api_token: String::new(),
             sessions: Vec::new(),
         }
     }
