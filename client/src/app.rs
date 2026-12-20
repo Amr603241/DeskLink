@@ -353,8 +353,17 @@ pub struct DeskLinkApp {
     pub(crate) ab_edit_notes: String,
     pub(crate) ab_edit_fav: bool,
     pub(crate) available_update: Option<UpdateInfo>,
+    pub(crate) update_download_state: UpdateDownloadState,
     pub(crate) audit_log: SessionAuditLog,
     pub(crate) auto_connect_target: Option<DeviceId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum UpdateDownloadState {
+    Idle,
+    Downloading { downloaded: u64, total: u64 },
+    Ready(std::path::PathBuf),
+    Failed(String),
 }
 
 impl DeskLinkApp {
@@ -547,6 +556,7 @@ impl DeskLinkApp {
             ab_edit_notes: String::new(),
             ab_edit_fav: true,
             available_update: None,
+            update_download_state: UpdateDownloadState::Idle,
             audit_log,
             auto_connect_target: None,
         }
@@ -709,7 +719,9 @@ impl DeskLinkApp {
                     if role == SessionRole::Viewer {
                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                             peer_id: peer_id.clone(),
-                            msg: P2pControlMessage::SetQuality(self.storage.default_quality),
+                            msg: P2pControlMessage::SetQuality {
+                                quality: self.storage.default_quality,
+                            },
                         });
                     }
 
@@ -920,6 +932,16 @@ impl DeskLinkApp {
                 }
                 BackendEvent::AutoUpdateAvailable(info) => {
                     self.available_update = Some(info);
+                }
+                BackendEvent::UpdateDownloadProgress { downloaded, total } => {
+                    self.update_download_state =
+                        UpdateDownloadState::Downloading { downloaded, total };
+                }
+                BackendEvent::UpdateReadyToInstall(path) => {
+                    self.update_download_state = UpdateDownloadState::Ready(path);
+                }
+                BackendEvent::UpdateDownloadFailed(err) => {
+                    self.update_download_state = UpdateDownloadState::Failed(err);
                 }
                 BackendEvent::PingRtt { peer_id, rtt_ms } => {
                     if let Some(sess) = self.sessions.get_mut(&peer_id) {
@@ -1159,8 +1181,85 @@ impl DeskLinkApp {
                                 STATUS_GREEN,
                                 ar(&format!("يتوفر إصدار جديد من DeskLink ({})", upd.latest_version)),
                             );
-                            if ui.small_button(ar("تنزيل التحديث")).clicked() {
-                                open_url_in_browser(&upd.download_url);
+                            match &self.update_download_state {
+                                UpdateDownloadState::Idle => {
+                                    if let Some(asset_url) = upd.asset_url.clone() {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(ar("تحديث وتثبيت الآن"))
+                                                        .color(egui::Color32::WHITE),
+                                                )
+                                                .fill(ANYDESK_RED),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.update_download_state =
+                                                UpdateDownloadState::Downloading {
+                                                    downloaded: 0,
+                                                    total: upd.asset_size,
+                                                };
+                                            let _ = self.cmd_tx.send(UiCommand::DownloadUpdate {
+                                                asset_url,
+                                                expected_size: upd.asset_size,
+                                            });
+                                        }
+                                    }
+                                    if ui.small_button(ar("صفحة الإصدار")).clicked() {
+                                        open_url_in_browser(&upd.download_url);
+                                    }
+                                }
+                                UpdateDownloadState::Downloading { downloaded, total } => {
+                                    let frac = if *total > 0 {
+                                        (*downloaded as f32 / *total as f32).clamp(0.0, 1.0)
+                                    } else {
+                                        0.25
+                                    };
+                                    let mb_done = *downloaded as f64 / (1024.0 * 1024.0);
+                                    let label = if *total > 0 {
+                                        let mb_tot = *total as f64 / (1024.0 * 1024.0);
+                                        format!("{mb_done:.1} / {mb_tot:.1} MB")
+                                    } else {
+                                        format!("{mb_done:.1} MB")
+                                    };
+                                    ui.add(
+                                        egui::ProgressBar::new(frac)
+                                            .desired_width(170.0)
+                                            .text(label),
+                                    );
+                                }
+                                UpdateDownloadState::Ready(path) => {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(ar("إعادة التشغيل للتثبيت الآن"))
+                                                    .color(egui::Color32::WHITE),
+                                            )
+                                            .fill(STATUS_GREEN),
+                                        )
+                                        .clicked()
+                                    {
+                                        let _ = self.cmd_tx.send(
+                                            UiCommand::ApplyUpdateAndRestart(path.clone()),
+                                        );
+                                    }
+                                }
+                                UpdateDownloadState::Failed(err) => {
+                                    ui.colored_label(ANYDESK_RED, ar(err));
+                                    if let Some(asset_url) = upd.asset_url.clone() {
+                                        if ui.small_button(ar("إعادة المحاولة")).clicked() {
+                                            self.update_download_state =
+                                                UpdateDownloadState::Downloading {
+                                                    downloaded: 0,
+                                                    total: upd.asset_size,
+                                                };
+                                            let _ = self.cmd_tx.send(UiCommand::DownloadUpdate {
+                                                asset_url,
+                                                expected_size: upd.asset_size,
+                                            });
+                                        }
+                                    }
+                                }
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.small_button("×").clicked() {

@@ -63,9 +63,15 @@ pub enum P2pControlMessage {
     CtrlAltDel,
     SwitchMonitor,
     LockSession,
-    SetQuality(StreamQuality),
-    SetPrivacyMode(bool),
-    SetAudioMuted(bool),
+    SetQuality {
+        quality: StreamQuality,
+    },
+    SetPrivacyMode {
+        enabled: bool,
+    },
+    SetAudioMuted {
+        muted: bool,
+    },
     WhiteboardStroke {
         points: Vec<(f32, f32)>,
         color: [u8; 3],
@@ -172,6 +178,20 @@ mod tests {
         let v_json = serde_json::to_vec(&paused).unwrap();
         assert_eq!(serde_json::from_slice::<P2pControlMessage>(&v_json).unwrap(), paused);
 
+        let qual = P2pControlMessage::SetQuality {
+            quality: StreamQuality::HighQuality,
+        };
+        let q_json = serde_json::to_vec(&qual).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&q_json).unwrap(), qual);
+
+        let priv_m = P2pControlMessage::SetPrivacyMode { enabled: true };
+        let pm_json = serde_json::to_vec(&priv_m).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&pm_json).unwrap(), priv_m);
+
+        let mute_m = P2pControlMessage::SetAudioMuted { muted: true };
+        let mm_json = serde_json::to_vec(&mute_m).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&mm_json).unwrap(), mute_m);
+
         let img = P2pControlMessage::ClipboardImage {
             width: 2,
             height: 2,
@@ -209,6 +229,20 @@ mod tests {
         let paused = P2pControlMessage::SetVideoPaused { paused: true };
         let v_json = serde_json::to_vec(&paused).unwrap();
         assert_eq!(serde_json::from_slice::<P2pControlMessage>(&v_json).unwrap(), paused);
+
+        let qual = P2pControlMessage::SetQuality {
+            quality: StreamQuality::HighQuality,
+        };
+        let q_json = serde_json::to_vec(&qual).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&q_json).unwrap(), qual);
+
+        let priv_m = P2pControlMessage::SetPrivacyMode { enabled: true };
+        let pm_json = serde_json::to_vec(&priv_m).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&pm_json).unwrap(), priv_m);
+
+        let mute_m = P2pControlMessage::SetAudioMuted { muted: true };
+        let mm_json = serde_json::to_vec(&mute_m).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&mm_json).unwrap(), mute_m);
 
         let img = P2pControlMessage::ClipboardImage {
             width: 2,
@@ -255,6 +289,20 @@ mod tests {
         let paused = P2pControlMessage::SetVideoPaused { paused: true };
         let v_json = serde_json::to_vec(&paused).unwrap();
         assert_eq!(serde_json::from_slice::<P2pControlMessage>(&v_json).unwrap(), paused);
+
+        let qual = P2pControlMessage::SetQuality {
+            quality: StreamQuality::HighQuality,
+        };
+        let q_json = serde_json::to_vec(&qual).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&q_json).unwrap(), qual);
+
+        let priv_m = P2pControlMessage::SetPrivacyMode { enabled: true };
+        let pm_json = serde_json::to_vec(&priv_m).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&pm_json).unwrap(), priv_m);
+
+        let mute_m = P2pControlMessage::SetAudioMuted { muted: true };
+        let mm_json = serde_json::to_vec(&mute_m).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&mm_json).unwrap(), mute_m);
 
         let img = P2pControlMessage::ClipboardImage {
             width: 2,

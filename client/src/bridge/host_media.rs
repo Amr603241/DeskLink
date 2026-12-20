@@ -307,10 +307,10 @@ async fn handle_host_control_message(
         P2pControlMessage::SwitchMonitor => {
             monitor_index.fetch_add(1, Ordering::Relaxed);
         }
-        P2pControlMessage::SetQuality(q) => {
+        P2pControlMessage::SetQuality { quality: q } => {
             quality_flag.store(encode_quality_flag(q), Ordering::Relaxed);
         }
-        P2pControlMessage::SetPrivacyMode(enabled) => {
+        P2pControlMessage::SetPrivacyMode { enabled } => {
             if permissions.allow_system_control {
                 {
                     let mut guard = privacy_guard.lock().await;
@@ -348,7 +348,7 @@ async fn handle_host_control_message(
                 send_dc_control(&dc_term, &resp).await;
             });
         }
-        P2pControlMessage::SetAudioMuted(_) => {}
+        P2pControlMessage::SetAudioMuted { .. } => {}
         P2pControlMessage::WhiteboardStroke { points, color } => {
             let _ = evt_tx.send(BackendEvent::WhiteboardStrokeReceived {
                 peer_id: peer_id.clone(),

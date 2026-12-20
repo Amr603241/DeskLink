@@ -138,6 +138,11 @@ pub enum UiCommand {
     },
     DisconnectSession(DeviceId),
     DisconnectAll,
+    DownloadUpdate {
+        asset_url: String,
+        expected_size: u64,
+    },
+    ApplyUpdateAndRestart(PathBuf),
 }
 
 #[derive(Debug)]
@@ -252,6 +257,12 @@ pub enum BackendEvent {
         route: crate::net_auto::RouteKind,
     },
     AutoUpdateAvailable(crate::updater::UpdateInfo),
+    UpdateDownloadProgress {
+        downloaded: u64,
+        total: u64,
+    },
+    UpdateReadyToInstall(PathBuf),
+    UpdateDownloadFailed(String),
     PingRtt {
         peer_id: DeviceId,
         rtt_ms: u32,

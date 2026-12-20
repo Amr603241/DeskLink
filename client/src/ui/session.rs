@@ -220,7 +220,7 @@ impl DeskLinkApp {
                     }
                     let _ = self.cmd_tx.send(UiCommand::SendControl {
                         peer_id: peer_id.clone(),
-                        msg: P2pControlMessage::SetQuality(next_q),
+                        msg: P2pControlMessage::SetQuality { quality: next_q },
                     });
                 }
 
@@ -247,7 +247,7 @@ impl DeskLinkApp {
                         }
                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                             peer_id: peer_id.clone(),
-                            msg: P2pControlMessage::SetAudioMuted(next_muted),
+                            msg: P2pControlMessage::SetAudioMuted { muted: next_muted },
                         });
                     }
                 }
@@ -290,7 +290,7 @@ impl DeskLinkApp {
                         }
                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                             peer_id: peer_id.clone(),
-                            msg: P2pControlMessage::SetPrivacyMode(next_priv),
+                            msg: P2pControlMessage::SetPrivacyMode { enabled: next_priv },
                         });
                     }
                 }
@@ -1271,7 +1271,7 @@ impl DeskLinkApp {
                                         }
                                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                                             peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::SetQuality(q),
+                                            msg: P2pControlMessage::SetQuality { quality: q },
                                         });
                                     }
                                 }
@@ -1297,7 +1297,7 @@ impl DeskLinkApp {
                                         }
                                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                                             peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::SetPrivacyMode(priv_m),
+                                            msg: P2pControlMessage::SetPrivacyMode { enabled: priv_m },
                                         });
                                     }
                                 }
@@ -1564,7 +1564,7 @@ impl DeskLinkApp {
                                         }
                                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                                             peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::SetAudioMuted(muted),
+                                            msg: P2pControlMessage::SetAudioMuted { muted },
                                         });
                                     }
                                 }

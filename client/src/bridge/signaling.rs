@@ -140,10 +140,63 @@ pub(super) async fn run_signaling_session(
                         let evt = evt_tx.clone();
                         let ctx = egui_ctx.clone();
                         tokio::spawn(async move {
-                            let msg = perform_http_update_check().await;
-                            let _ = evt.send(BackendEvent::UpdateCheckResult(msg));
+                            let gh = tokio::task::spawn_blocking(|| {
+                                crate::updater::check_github_latest_release(env!("CARGO_PKG_VERSION"))
+                            })
+                            .await
+                            .ok()
+                            .flatten();
+                            if let Some(info) = gh {
+                                let msg = format!("يتوفر إصدار جديد: {}", info.latest_version);
+                                let _ = evt.send(BackendEvent::AutoUpdateAvailable(info));
+                                let _ = evt.send(BackendEvent::UpdateCheckResult(msg));
+                            } else {
+                                let _ = evt.send(BackendEvent::UpdateCheckResult(format!(
+                                    "أنت تستخدم أحدث إصدار ({})",
+                                    env!("CARGO_PKG_VERSION")
+                                )));
+                            }
                             ctx.request_repaint();
                         });
+                    }
+                    UiCommand::DownloadUpdate {
+                        asset_url,
+                        expected_size,
+                    } => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let mut last_sent = Instant::now() - Duration::from_secs(1);
+                            let res = crate::updater::download_update_binary(
+                                &asset_url,
+                                expected_size,
+                                |downloaded, total| {
+                                    if last_sent.elapsed() >= Duration::from_millis(150) {
+                                        last_sent = Instant::now();
+                                        let _ = evt.send(BackendEvent::UpdateDownloadProgress {
+                                            downloaded,
+                                            total,
+                                        });
+                                        ctx.request_repaint();
+                                    }
+                                },
+                            );
+                            match res {
+                                Ok(path) => {
+                                    let _ = evt.send(BackendEvent::UpdateReadyToInstall(path));
+                                }
+                                Err(err) => {
+                                    let _ = evt.send(BackendEvent::UpdateDownloadFailed(err));
+                                }
+                            }
+                            ctx.request_repaint();
+                        });
+                    }
+                    UiCommand::ApplyUpdateAndRestart(new_exe) => {
+                        if let Err(err) = crate::updater::apply_self_update_and_restart(&new_exe) {
+                            let _ = evt_tx.send(BackendEvent::UpdateDownloadFailed(err));
+                            egui_ctx.request_repaint();
+                        }
                     }
                     UiCommand::RefreshPortForwarding => {
                         let evt = evt_tx.clone();
@@ -352,7 +405,7 @@ pub(super) async fn run_signaling_session(
                     }
                     UiCommand::SendControl { peer_id, msg } => {
                         if let Some(sess) = sessions.get(&peer_id) {
-                            if let P2pControlMessage::SetAudioMuted(muted) = msg {
+                            if let P2pControlMessage::SetAudioMuted { muted } = msg {
                                 sess.audio_muted.store(muted, Ordering::Relaxed);
                             }
                             let target_tx = if matches!(msg, P2pControlMessage::Input(_)) {

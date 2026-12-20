@@ -162,6 +162,7 @@ fn main() -> eframe::Result<()> {
     }
 
     install_panic_hook();
+    crate::updater::cleanup_old_exe_on_startup();
 
     let startup_cfg = storage::ClientStorage::load();
     if startup_cfg.local_api_enabled {

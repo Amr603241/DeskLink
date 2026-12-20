@@ -133,9 +133,14 @@
   </header>
 
   <main id="homeView">
-    <div class="upd-banner" id="updBanner">
-      <span id="updText"></span>
-      <button class="btn primary" id="updInstallBtn" style="padding:5px 10px;font-size:11px" data-i18n="upd_btn">تحديث وتثبيت</button>
+    <div class="upd-banner" id="updBanner" style="flex-direction:column;align-items:stretch;gap:6px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span id="updText"></span>
+        <button class="btn primary" id="updInstallBtn" style="padding:5px 10px;font-size:11px" data-i18n="upd_btn">تحديث وتثبيت</button>
+      </div>
+      <div id="updProgWrap" style="display:none;height:6px;background:rgba(0,0,0,.15);border-radius:4px;overflow:hidden">
+        <div id="updProgBar" style="height:100%;width:0%;background:var(--red);transition:width .15s"></div>
+      </div>
     </div>
 
     <div class="card">
@@ -550,12 +555,12 @@ const CARD_COLORS = [
   'linear-gradient(135deg,#7c3aed,#5b21b6)'
 ];
 
-const CURRENT_VERSION = '1.0.2';
+const CURRENT_VERSION = '1.0.4';
 let ws = null, myId = null, peerId = null, pc = null, inputDc = null, controlDc = null;
 let latestApkUrl = 'https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk';
 let activeWsUrl = localStorage.getItem('dl_ws') || (location.protocol === 'file:' ? '' : ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host));
 let discoveredPeers = new Map();
-let frameChunks = new Map(), frames = 0, lastFps = 0, lastPingMs = null;
+let frameChunks = new Map(), lastCompletedFid = 0, frames = 0, lastFps = 0, lastPingMs = null;
 let whiteboardMode = false, wbPoints = [], isDrawingWb = false;
 let lastStats = null, fileTransfers = new Map(), sheetDev = null;
 let lang = localStorage.getItem('dl_lang') || 'ar';
@@ -599,17 +604,17 @@ function updateMuteUi() {
 $('aliasInput').onchange = () => localStorage.setItem('dl_alias', $('aliasInput').value.trim());
 $('qualSel').onchange = () => {
   localStorage.setItem('dl_qual', $('qualSel').value);
-  sendCtrl({ kind: 'set_quality', set_quality: $('qualSel').value });
+  sendCtrl({ kind: 'set_quality', quality: $('qualSel').value });
 };
 $('privModeChk').onchange = () => {
   localStorage.setItem('dl_priv', $('privModeChk').checked ? '1' : '0');
-  sendCtrl({ kind: 'set_privacy_mode', set_privacy_mode: $('privModeChk').checked });
+  sendCtrl({ kind: 'set_privacy_mode', enabled: $('privModeChk').checked });
 };
 $('audioMuteChk').onchange = () => {
   audioMuted = $('audioMuteChk').checked;
   localStorage.setItem('dl_mute', audioMuted ? '1' : '0');
   updateMuteUi();
-  sendCtrl({ kind: 'set_audio_muted', set_audio_muted: audioMuted });
+  sendCtrl({ kind: 'set_audio_muted', muted: audioMuted });
 };
 
 function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k; }
@@ -672,7 +677,7 @@ $('scanLanSettingsBtn').onclick = () => { closeSideMenu(); $('scanBtn').click();
 $('dispFitBtn').onclick = () => { canvas.style.objectFit = canvas.style.objectFit === 'fill' ? 'contain' : 'fill'; };
 
 setInterval(() => {
-  lastFps = frames; frames = 0;
+  lastFps = Math.round(frames / 2); frames = 0;
   const hud = 'P2P | ' + lastFps + ' FPS | ' + (lastPingMs !== null ? (lastPingMs + ' ms') : '-- ms');
   $('hudLbl').textContent = hud;
   $('fabHudLbl').textContent = hud;
@@ -717,21 +722,41 @@ async function checkUpdates(manual = false) {
 }
 $('checkUpdBtn').onclick = () => checkUpdates(true);
 $('updInstallBtn').onclick = () => {
-  if (window.DeskLinkNative && window.DeskLinkNative.installApkUrl) window.DeskLinkNative.installApkUrl(latestApkUrl);
-  else window.open(latestApkUrl, '_blank');
+  if (window.DeskLinkNative && window.DeskLinkNative.installApkUrl) {
+    $('updInstallBtn').disabled = true;
+    $('updProgWrap').style.display = 'block';
+    $('updProgBar').style.width = '0%';
+    window.DeskLinkNative.installApkUrl(latestApkUrl);
+  } else window.open(latestApkUrl, '_blank');
 };
-window.onNativeUpdateStatus = (msg) => { $('updText').textContent = msg; $('aboutUpdStatus').textContent = msg; };
+window.onNativeUpdateStatus = (msg) => {
+  $('updText').textContent = msg;
+  $('aboutUpdStatus').textContent = msg;
+  $('updInstallBtn').disabled = false;
+};
+window.onNativeUpdateProgress = (pct, downloaded, total) => {
+  $('updProgWrap').style.display = 'block';
+  const kb = Math.round(downloaded / 1024);
+  if (pct >= 0) {
+    $('updProgBar').style.width = pct + '%';
+    $('updText').textContent = pct + '% (' + kb + ' KB)';
+  } else {
+    $('updProgBar').style.width = '40%';
+    $('updText').textContent = kb + ' KB';
+  }
+  $('aboutUpdStatus').textContent = $('updText').textContent;
+};
 
 // Native LAN auto-discovery & resume
 window.onNativePeerDiscovered = (id, name, ip) => {
   discoveredPeers.set(id, { id, name: name || ('PC ' + id.slice(0,3)), ip, online: true });
   renderDeviceGrid();
-  if (!ws || ws.readyState !== 1) connectWs('ws://' + ip + ':9000', 'LAN');
+  if (!ws || ws.readyState > 1) connectWs('ws://' + ip + ':9000', 'LAN');
 };
 window.onNativeServerFound = (wsUrl, ip) => {
-  if (!ws || ws.readyState !== 1) connectWs(wsUrl, 'LAN (' + ip + ')');
+  if (!ws || ws.readyState > 1) connectWs(wsUrl, 'LAN (' + ip + ')');
 };
-window.onNativeResume = () => { if ((!ws || ws.readyState !== 1) && activeWsUrl) connectWs(activeWsUrl, 'Auto'); };
+window.onNativeResume = () => { if ((!ws || ws.readyState > 1) && activeWsUrl) connectWs(activeWsUrl, 'Auto'); };
 window.onNativeDisconnect = () => { $('discBtn').click(); };
 setInterval(() => { if ((!ws || ws.readyState === 3) && activeWsUrl) connectWs(activeWsUrl, 'Auto'); }, 4000);
 setTimeout(() => checkUpdates(false), 1800);
@@ -823,8 +848,14 @@ $('scanBtn').onclick = () => {
 };
 $('saveSrvBtn').onclick = () => {
   let url = $('wsUrl').value.trim();
-  if (url.startsWith('http://')) url = 'ws://' + url.slice(7);
-  if (url.startsWith('https://')) url = 'wss://' + url.slice(8);
+  if (url) {
+    if (url.startsWith('http://')) url = 'ws://' + url.slice(7);
+    else if (url.startsWith('https://')) url = 'wss://' + url.slice(8);
+    else if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
+      url = 'ws://' + (url.includes(':') ? url : (url + ':9000'));
+    }
+    $('wsUrl').value = url;
+  }
   localStorage.setItem('dl_ws', url);
   localStorage.setItem('dl_turn_url', $('turnUrl').value.trim());
   localStorage.setItem('dl_turn_user', $('turnUser').value.trim());
@@ -954,6 +985,8 @@ function handleAudioPacket(buf) {
 
 async function startWebRtc(target) {
   ensureAudioCtx();
+  frameChunks.clear();
+  lastCompletedFid = 0;
   pc = new RTCPeerConnection({ iceServers: getIceServers() });
   pc.onicecandidate = e => {
     if (e.candidate && ws?.readyState === 1) {
@@ -965,9 +998,9 @@ async function startWebRtc(target) {
   videoDc.onmessage = ev => handleVideoChunk(new DataView(ev.data), new Uint8Array(ev.data));
   controlDc = pc.createDataChannel('control', { ordered:true });
   controlDc.onopen = () => {
-    sendCtrl({ kind: 'set_quality', set_quality: $('qualSel').value });
-    if ($('privModeChk').checked) sendCtrl({ kind: 'set_privacy_mode', set_privacy_mode: true });
-    if (audioMuted) sendCtrl({ kind: 'set_audio_muted', set_audio_muted: true });
+    sendCtrl({ kind: 'set_quality', quality: $('qualSel').value });
+    if ($('privModeChk').checked) sendCtrl({ kind: 'set_privacy_mode', enabled: true });
+    if (audioMuted) sendCtrl({ kind: 'set_audio_muted', muted: true });
   };
   controlDc.onmessage = ev => handleControlMsg(ev.data);
   const audioDc = pc.createDataChannel('audio', { ordered:false, maxRetransmits:0 });
@@ -1038,13 +1071,17 @@ function decodeNextBlob(blob) {
 }
 
 function handleVideoChunk(dv, u8) {
-  if (dv.byteLength < 12) return;
-  const fid = dv.getUint32(0, true), idx = dv.getUint16(4, true), total = dv.getUint16(6, true), payload = u8.slice(12);
+  if (dv.byteLength < 8) return;
+  const fid = dv.getUint32(0, false), idx = dv.getUint16(4, false), total = dv.getUint16(6, false), payload = u8.slice(8);
+  if (!total || idx >= total || fid <= lastCompletedFid) return;
   let entry = frameChunks.get(fid);
   if (!entry) { entry = { total, parts: new Array(total), got: 0 }; frameChunks.set(fid, entry); }
+  if (entry.total !== total) return;
   if (!entry.parts[idx]) { entry.parts[idx] = payload; entry.got++; }
   if (entry.got === entry.total) {
-    frameChunks.delete(fid); if (frameChunks.size > 4) frameChunks.clear();
+    frameChunks.delete(fid);
+    lastCompletedFid = fid;
+    if (frameChunks.size > 4) frameChunks.clear();
     const blob = new Blob(entry.parts, { type:'image/jpeg' });
     if (isDecodingFrame) {
       pendingFrameBlob = blob;
@@ -1058,7 +1095,7 @@ function closeDrawers() { document.querySelectorAll('.drawer').forEach(d => d.cl
 function toggleDrawer(id) { const el = $(id), was = el.classList.contains('open'); closeDrawers(); if (!was) el.classList.add('open'); }
 function sendCtrl(obj) { if (controlDc && controlDc.readyState === 'open') controlDc.send(JSON.stringify(obj)); }
 function sendInput(ev) { const dc = (inputDc && inputDc.readyState === 'open') ? inputDc : controlDc; if (dc && dc.readyState === 'open') dc.send(JSON.stringify({ kind:'input', ...ev })); }
-function tapKey(key, modifiers) { sendInput({ event:'key_down', key, modifiers }); sendInput({ event:'key_up', key, modifiers }); }
+function tapKey(key, modifiers) { sendInput({ type:'key_down', key, modifiers }); sendInput({ type:'key_up', key, modifiers }); }
 function comboKey(key, modifiers) { tapKey(key, { ctrl:false, alt:false, shift:false, meta:false, ...modifiers }); }
 function refreshStats() { sendCtrl({ kind:'get_system_stats_request' }); }
 function renderStats() {
@@ -1093,7 +1130,10 @@ function renderFiles(entries) {
 }
 function wbClear() { dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); sendCtrl({ kind:'whiteboard_clear' }); }
 function endSession() {
+  sendInput({ type:'release_all_keys' });
   if (pc) { pc.close(); pc = null; }
+  frameChunks.clear();
+  lastCompletedFid = 0;
   $('viewerWrap').style.display = 'none';
   closeDrawers();
   peerId = null;
@@ -1122,9 +1162,18 @@ $('touchModeBtn').onclick = () => {
 
 function normPos(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
+  let vx = r.left, vy = r.top, vw = Math.max(1, r.width), vh = Math.max(1, r.height);
+  if (canvas.style.objectFit !== 'fill' && canvas.width > 0 && canvas.height > 0) {
+    const scale = Math.min(vw / canvas.width, vh / canvas.height);
+    const rw = canvas.width * scale, rh = canvas.height * scale;
+    vx += (vw - rw) / 2;
+    vy += (vh - rh) / 2;
+    vw = Math.max(1, rw);
+    vh = Math.max(1, rh);
+  }
   return {
-    x: Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width))),
-    y: Math.min(1, Math.max(0, (clientY - r.top) / Math.max(1, r.height)))
+    x: Math.min(1, Math.max(0, (clientX - vx) / vw)),
+    y: Math.min(1, Math.max(0, (clientY - vy) / vh))
   };
 }
 
@@ -1140,7 +1189,7 @@ $('canvasBox').addEventListener('pointerdown', e => {
   if (activePtrs.size === 2) {
     clearLongPress();
     if (singleDown && touchMode === 'direct' && !whiteboardMode) {
-      sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ type:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
     }
     singleDown = null;
     const pts = Array.from(activePtrs.values());
@@ -1165,17 +1214,17 @@ $('canvasBox').addEventListener('pointerdown', e => {
   if (touchMode === 'direct') {
     lastPos = p;
     updateVCursor();
-    sendInput({ event:'mouse_move', x:lastPos.x, y:lastPos.y });
-    sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+    sendInput({ type:'mouse_move', x:lastPos.x, y:lastPos.y });
+    sendInput({ type:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
   }
 
   clearLongPress();
   longPressTimer = setTimeout(() => {
     if (!movedSinceDown && singleDown) {
       longPressFired = true;
-      if (touchMode === 'direct') sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
-      sendInput({ event:'mouse_down', button:'right', x:lastPos.x, y:lastPos.y });
-      sendInput({ event:'mouse_up', button:'right', x:lastPos.x, y:lastPos.y });
+      if (touchMode === 'direct') sendInput({ type:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ type:'mouse_down', button:'right', x:lastPos.x, y:lastPos.y });
+      sendInput({ type:'mouse_up', button:'right', x:lastPos.x, y:lastPos.y });
     }
   }, 500);
 });
@@ -1199,7 +1248,7 @@ $('canvasBox').addEventListener('pointermove', e => {
         const dy = mid.y - prevMid.y;
         const now = Date.now();
         if (Math.abs(dy) > 4 && now - lastScrollAt > 40) {
-          sendInput({ event:'scroll', delta_x:0, delta_y: dy > 0 ? 2 : -2 });
+          sendInput({ type:'mouse_wheel', delta_x:0, delta_y: dy > 0 ? 2 : -2 });
           lastScrollAt = now;
         }
       }
@@ -1226,7 +1275,7 @@ $('canvasBox').addEventListener('pointermove', e => {
   if (touchMode === 'direct') {
     lastPos = normPos(e.clientX, e.clientY);
     updateVCursor();
-    sendInput({ event:'mouse_move', x:lastPos.x, y:lastPos.y });
+    sendInput({ type:'mouse_move', x:lastPos.x, y:lastPos.y });
   } else {
     const r = canvas.getBoundingClientRect();
     const dx = (e.clientX - singleDown.lastX) / Math.max(1, r.width) * 1.35;
@@ -1238,7 +1287,7 @@ $('canvasBox').addEventListener('pointermove', e => {
       y: Math.min(1, Math.max(0, lastPos.y + dy))
     };
     updateVCursor();
-    sendInput({ event:'mouse_move', x:lastPos.x, y:lastPos.y });
+    sendInput({ type:'mouse_move', x:lastPos.x, y:lastPos.y });
   }
 });
 
@@ -1257,10 +1306,10 @@ function handlePointerEnd(e) {
   if (!singleDown) return;
   if (!longPressFired) {
     if (touchMode === 'direct') {
-      sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ type:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
     } else if (!movedSinceDown && Date.now() - singleDown.t < 300) {
-      sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
-      sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ type:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ type:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
     }
   }
   singleDown = null;
@@ -1279,7 +1328,7 @@ $('muteBtn').onclick = () => {
   audioMuted = !audioMuted;
   localStorage.setItem('dl_mute', audioMuted ? '1' : '0');
   updateMuteUi();
-  sendCtrl({ kind: 'set_audio_muted', set_audio_muted: audioMuted });
+  sendCtrl({ kind: 'set_audio_muted', muted: audioMuted });
 };
 
 function appendChat(sender, text, isSelf) {
@@ -1320,17 +1369,17 @@ $('copyRecvClipBtn').onclick = () => {
 $('wbBtn').onclick = () => { whiteboardMode = !whiteboardMode; $('wbBtn').classList.toggle('active', whiteboardMode); };
 $('shotBtn').onclick = () => { const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'desklink-shot-' + Date.now() + '.png'; a.click(); };
 $('rightClickBtn').onclick = () => {
-  sendInput({ event:'mouse_down', button:'right', x:lastPos.x, y:lastPos.y });
-  sendInput({ event:'mouse_up', button:'right', x:lastPos.x, y:lastPos.y });
+  sendInput({ type:'mouse_down', button:'right', x:lastPos.x, y:lastPos.y });
+  sendInput({ type:'mouse_up', button:'right', x:lastPos.x, y:lastPos.y });
 };
 $('dblClickBtn').onclick = () => {
-  sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
-  sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
-  sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
-  sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ type:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ type:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ type:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ type:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
 };
-$('scrollUpBtn').onclick = () => sendInput({ event:'scroll', delta_x:0, delta_y:3 });
-$('scrollDnBtn').onclick = () => sendInput({ event:'scroll', delta_x:0, delta_y:-3 });
+$('scrollUpBtn').onclick = () => sendInput({ type:'mouse_wheel', delta_x:0, delta_y:3 });
+$('scrollDnBtn').onclick = () => sendInput({ type:'mouse_wheel', delta_x:0, delta_y:-3 });
 $('fitBtn').onclick = () => { canvas.style.objectFit = canvas.style.objectFit === 'fill' ? 'contain' : 'fill'; };
 
 // Quick Keys Bar & Sticky Modifiers

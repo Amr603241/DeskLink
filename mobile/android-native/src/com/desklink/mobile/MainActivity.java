@@ -9,10 +9,12 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.Window;
@@ -38,15 +40,19 @@ import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends Activity {
     private WebView webView;
     private boolean isLandscape = false;
     private volatile boolean running = true;
     private boolean pageLoaded = false;
+    private final AtomicBoolean discoveryStarted = new AtomicBoolean(false);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final BroadcastReceiver disconnectReceiver = new BroadcastReceiver() {
@@ -177,18 +183,36 @@ public class MainActivity extends Activity {
                     File outDir = getExternalFilesDir(null);
                     if (outDir == null) outDir = getCacheDir();
                     File apkFile = new File(outDir, "DeskLink-update.apk");
+                    long totalBytes = conn.getContentLengthLong();
+                    long downloaded = 0;
+                    long lastUiMs = 0;
                     try (InputStream in = conn.getInputStream();
                          FileOutputStream out = new FileOutputStream(apkFile)) {
                         byte[] buf = new byte[8192];
                         int len;
                         while ((len = in.read(buf)) != -1) {
                             out.write(buf, 0, len);
+                            downloaded += len;
+                            long now = System.currentTimeMillis();
+                            if (now - lastUiMs >= 150) {
+                                lastUiMs = now;
+                                notifyUpdateProgress(downloaded, totalBytes);
+                            }
                         }
                     }
+                    notifyUpdateProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
                     conn.disconnect();
 
                     mainHandler.post(() -> {
                         try {
+                            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                                notifyUpdateStatus("يرجى السماح بتثبيت التطبيقات من هذا المصدر...");
+                                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + getPackageName()));
+                                permIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(permIntent);
+                                return;
+                            }
                             Intent intent = new Intent(Intent.ACTION_VIEW);
                             intent.setDataAndType(UpdateFileProvider.UPDATE_URI,
                                     "application/vnd.android.package-archive");
@@ -212,6 +236,13 @@ public class MainActivity extends Activity {
         mainHandler.post(() -> webView.evaluateJavascript(js, null));
     }
 
+    private void notifyUpdateProgress(long downloaded, long total) {
+        int pct = total > 0 ? (int) Math.min(100, (downloaded * 100) / total) : -1;
+        final String js = "window.onNativeUpdateProgress && window.onNativeUpdateProgress("
+                + pct + "," + downloaded + "," + total + ");";
+        mainHandler.post(() -> webView.evaluateJavascript(js, null));
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -221,6 +252,10 @@ public class MainActivity extends Activity {
     }
 
     private void startLanDiscovery() {
+        if (!discoveryStarted.compareAndSet(false, true)) {
+            probeLanPort9000();
+            return;
+        }
         new Thread(() -> {
             DatagramSocket sock = null;
             try {
@@ -250,42 +285,52 @@ public class MainActivity extends Activity {
 
     private void probeLanPort9000() {
         new Thread(() -> {
-            String localIp = getLocalIpv4();
-            if (localIp == null) return;
-            int lastDot = localIp.lastIndexOf('.');
-            if (lastDot <= 0) return;
-            final String prefix = localIp.substring(0, lastDot + 1);
+            List<String> localIps = getLocalIpv4List();
+            if (localIps.isEmpty()) return;
             ExecutorService pool = Executors.newFixedThreadPool(32);
-            for (int i = 1; i <= 254; i++) {
-                final String host = prefix + i;
-                if (host.equals(localIp)) continue;
-                pool.submit(() -> {
-                    try (Socket s = new Socket()) {
-                        s.connect(new InetSocketAddress(host, 9000), 180);
-                        notifyServerFound("ws://" + host + ":9000", host);
-                    } catch (Exception ignored) {}
-                });
+            for (String localIp : localIps) {
+                int lastDot = localIp.lastIndexOf('.');
+                if (lastDot <= 0) continue;
+                final String prefix = localIp.substring(0, lastDot + 1);
+                for (int i = 1; i <= 254; i++) {
+                    final String host = prefix + i;
+                    if (host.equals(localIp)) continue;
+                    pool.submit(() -> {
+                        try (Socket s = new Socket()) {
+                            s.connect(new InetSocketAddress(host, 9000), 180);
+                            notifyServerFound("ws://" + host + ":9000", host);
+                        } catch (Exception ignored) {}
+                    });
+                }
             }
             pool.shutdown();
         }).start();
     }
 
-    private String getLocalIpv4() {
+    private List<String> getLocalIpv4List() {
+        List<String> wlanIps = new ArrayList<>();
+        List<String> otherIps = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
             while (ifaces.hasMoreElements()) {
                 NetworkInterface iface = ifaces.nextElement();
                 if (!iface.isUp() || iface.isLoopback()) continue;
+                String name = iface.getName() != null ? iface.getName().toLowerCase() : "";
                 Enumeration<InetAddress> addrs = iface.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress addr = addrs.nextElement();
                     if (addr instanceof Inet4Address && addr.isSiteLocalAddress()) {
-                        return addr.getHostAddress();
+                        if (name.startsWith("wlan") || name.startsWith("wifi")) {
+                            wlanIps.add(addr.getHostAddress());
+                        } else {
+                            otherIps.add(addr.getHostAddress());
+                        }
                     }
                 }
             }
         } catch (Exception ignored) {}
-        return null;
+        wlanIps.addAll(otherIps);
+        return wlanIps;
     }
 
     private void notifyPeerFound(String id, String name, String ip) {
