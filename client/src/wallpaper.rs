@@ -29,6 +29,7 @@ impl WallpaperGuard {
         {
             use std::ffi::c_void;
             let mut buf = vec![0u16; 512];
+            // SAFETY: `buf` is a writable 512-element UTF-16 buffer for `SPI_GETDESKWALLPAPER`.
             let ok = unsafe {
                 win32::SystemParametersInfoW(
                     win32::SPI_GETDESKWALLPAPER,
@@ -39,6 +40,7 @@ impl WallpaperGuard {
             };
             if ok != 0 {
                 let mut empty: [u16; 1] = [0];
+                // SAFETY: `empty` is a valid NUL-terminated empty UTF-16 string.
                 unsafe {
                     win32::SystemParametersInfoW(
                         win32::SPI_SETDESKWALLPAPER,
@@ -63,6 +65,7 @@ impl Drop for WallpaperGuard {
         #[cfg(target_os = "windows")]
         if let Some(mut orig) = self.original_path.take() {
             use std::ffi::c_void;
+            // SAFETY: `orig` holds the NUL-terminated UTF-16 path captured by `SPI_GETDESKWALLPAPER`.
             unsafe {
                 win32::SystemParametersInfoW(
                     win32::SPI_SETDESKWALLPAPER,

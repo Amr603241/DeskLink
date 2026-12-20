@@ -1,4 +1,5 @@
 use crate::arabic::ar;
+use crate::i18n::{l, t};
 use crate::bridge::{ServerStatus, UiCommand};
 use crate::license::{
     current_yyyymmdd, hardware_fingerprint, verify_license_key, LicenseTier,
@@ -66,21 +67,22 @@ impl SettingsSection {
         SettingsSection::About,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            SettingsSection::UserInterface => "واجهة المستخدم",
-            SettingsSection::Security => "الأمان",
-            SettingsSection::Privacy => "الخصوصية",
-            SettingsSection::Display => "العرض",
-            SettingsSection::Audio => "الصوت",
-            SettingsSection::Connection => "الاتصال",
-            SettingsSection::FileTransfer => "نقل الملفات",
-            SettingsSection::Recording => "التسجيل",
-            SettingsSection::Printer => "الطابعة",
-            SettingsSection::WakeOnLan => "التشغيل عبر الشبكة",
-            SettingsSection::LicenseKey => "مفتاح الترخيص",
-            SettingsSection::About => "حول البرنامج",
-        }
+    pub fn label_for(self, lang: &str) -> String {
+        let key = match self {
+            SettingsSection::UserInterface => "sec_ui",
+            SettingsSection::Security => "sec_security",
+            SettingsSection::Privacy => "sec_privacy",
+            SettingsSection::Display => "sec_display",
+            SettingsSection::Audio => "sec_audio",
+            SettingsSection::Connection => "sec_connection",
+            SettingsSection::FileTransfer => "sec_file_transfer",
+            SettingsSection::Recording => "sec_recording",
+            SettingsSection::Printer => "sec_printer",
+            SettingsSection::WakeOnLan => "sec_wol",
+            SettingsSection::LicenseKey => "sec_license",
+            SettingsSection::About => "sec_about",
+        };
+        l(lang, key)
     }
 }
 
@@ -118,7 +120,8 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                 .inner_margin(egui::Margin::same(10.0)),
         )
         .show_inside(ui, |ui| {
-            ui.strong(egui::RichText::new(ar("الإعدادات")).size(16.0));
+            let lang = sv.storage.language.as_str();
+            ui.strong(egui::RichText::new(l(lang, "settings")).size(16.0));
             ui.add_space(8.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for sec in SettingsSection::ALL {
@@ -135,9 +138,10 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                     } else {
                         egui::Color32::from_rgb(45, 48, 56)
                     };
-                    let btn = egui::Button::new(egui::RichText::new(ar(sec.label())).color(fg))
+                    let btn = egui::Button::new(egui::RichText::new(sec.label_for(lang)).color(fg))
                         .fill(fill)
-                        .min_size(egui::vec2(188.0, 28.0));
+                        .rounding(egui::Rounding::same(6.0))
+                        .min_size(egui::vec2(188.0, 30.0));
                     if ui.add(btn).clicked() {
                         *sv.selected = sec;
                         if sec == SettingsSection::Printer && sv.cached_printers.is_empty() {
@@ -153,8 +157,9 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
         });
 
     egui::CentralPanel::default().show_inside(ui, |ui| {
+        let lang = sv.storage.language.as_str();
         ui.heading(
-            egui::RichText::new(ar(sv.selected.label()))
+            egui::RichText::new(sv.selected.label_for(lang))
                 .color(ANYDESK_RED)
                 .size(20.0),
         );
@@ -322,12 +327,25 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                         ui.strong(ar("قائمة التحكم بالوصول"));
                         ui.checkbox(
                             &mut sv.storage.whitelist_enabled,
-                            ar("السماح فقط للأجهزة المدرجة في قائمة السماح"),
+                            t(
+                                &sv.storage.language,
+                                "السماح فقط للأجهزة المدرجة في قائمة السماح",
+                                "Allow only devices in the Allowlist",
+                            ),
                         );
                         if sv.storage.whitelist_enabled {
-                            ui.label(ar("المعرفات المسموح لها (مفصولة بفاصلة):"));
+                            ui.label(t(
+                                &sv.storage.language,
+                                "المعرفات المسموح لها (مفصولة بفاصلة):",
+                                "Allowed IDs (comma-separated):",
+                            ));
                             ui.text_edit_singleline(sv.acl_input);
                         }
+                        ui.add_space(4.0);
+                        ui.checkbox(
+                            &mut sv.storage.auto_lock_on_disconnect,
+                            l(&sv.storage.language, "auto_lock_disconnect"),
+                        );
                     });
                 }
 
@@ -957,7 +975,8 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
 
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button(ar("تفعيل جميع الخيارات")).clicked() {
+            let lang = sv.storage.language.as_str();
+            if ui.button(l(lang, "enable_all")).clicked() {
                 sv.storage.show_thumbnails = true;
                 sv.storage.default_profile = PermissionProfile::FullAccess;
                 sv.storage.default_permissions =
@@ -977,7 +996,8 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
             }
 
             let save_btn = egui::Button::new(
-                egui::RichText::new(ar("حفظ الإعدادات")).color(egui::Color32::WHITE),
+                egui::RichText::new(l(&sv.storage.language, "save_settings"))
+                    .color(egui::Color32::WHITE),
             )
             .fill(ANYDESK_RED);
             if ui.add(save_btn).clicked() {
@@ -990,7 +1010,7 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
 
                 let new_pw = sv.new_unattended_pw.trim().to_string();
                 if !new_pw.is_empty() {
-                    let hash = ClientStorage::hash_password(&new_pw);
+                    let hash = ClientStorage::hash_password_salted(&new_pw);
                     sv.storage.unattended_password_hash = Some(hash.clone());
                     let _ = sv
                         .cmd_tx
@@ -1026,6 +1046,7 @@ fn push_runtime_settings(storage: &ClientStorage, cmd_tx: &tokio_mpsc::Unbounded
     let _ = cmd_tx.send(UiCommand::SetAccessControl {
         enabled: storage.whitelist_enabled,
         whitelist: storage.access_whitelist.clone(),
+        default_permissions: storage.default_permissions.clone(),
     });
     let _ = cmd_tx.send(UiCommand::SetIceConfig(IceConfig {
         stun_server: storage.stun_server.clone(),
@@ -1047,5 +1068,6 @@ fn push_runtime_settings(storage: &ClientStorage, cmd_tx: &tokio_mpsc::Unbounded
     let _ = cmd_tx.send(UiCommand::SetNetworkPrefs {
         prefer_tailscale: storage.prefer_tailscale,
         auto_refresh_endpoints: storage.auto_refresh_endpoints,
+        auto_lock_on_disconnect: storage.auto_lock_on_disconnect,
     });
 }

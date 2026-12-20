@@ -1,12 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod address_book;
 mod app;
 mod arabic;
 mod audio;
+mod audit_log;
 mod bridge;
 mod capture;
 mod discovery;
 mod icon;
+mod i18n;
 mod input_inject;
 mod license;
 mod net_auto;
@@ -15,6 +18,8 @@ mod recorder;
 mod settings_ui;
 mod storage;
 mod sys_info;
+mod ui;
+mod updater;
 mod wallpaper;
 mod webrtc_peer;
 

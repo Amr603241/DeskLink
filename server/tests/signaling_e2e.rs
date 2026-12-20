@@ -111,3 +111,28 @@ async fn full_signaling_handshake_e2e() {
     send_signal(&mut host_tx, &answer).await;
     assert_eq!(recv_signal(&mut viewer_rx).await, answer);
 }
+
+#[tokio::test]
+async fn rejects_discover_and_query_before_register() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = Arc::new(AppState::new());
+    tokio::spawn(server::run_server(listener, state));
+
+    let url = format!("ws://{addr}");
+    let (ws, _) = connect_async(&url).await.unwrap();
+    let (mut tx, mut rx) = ws.split();
+
+    send_signal(&mut tx, &SignalMessage::DiscoverPeers).await;
+    match recv_signal(&mut rx).await {
+        SignalMessage::Error { code, .. } => assert_eq!(code, common::ErrorCode::NotRegistered),
+        other => panic!("expected NotRegistered for DiscoverPeers, got {other:?}"),
+    }
+
+    let target = DeviceId::new("123456789").unwrap();
+    send_signal(&mut tx, &SignalMessage::QueryPeer { target }).await;
+    match recv_signal(&mut rx).await {
+        SignalMessage::Error { code, .. } => assert_eq!(code, common::ErrorCode::NotRegistered),
+        other => panic!("expected NotRegistered for QueryPeer, got {other:?}"),
+    }
+}

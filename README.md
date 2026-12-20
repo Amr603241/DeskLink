@@ -7,7 +7,7 @@
 **برنامج تحكم عن بُعد سريع وآمن وعابر للمنصات بلغة Rust و WebRTC**  
 *Fast, Secure, Multi-Platform Remote Desktop built with Rust & WebRTC*
 
-[![Release](https://img.shields.io/badge/Release-v1.0.0-EF443B?style=for-the-badge)](https://github.com/Amr603241/DeskLink/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.0.2-EF443B?style=for-the-badge)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Amr603241/DeskLink/releases/latest)
 [![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/Amr603241/DeskLink/releases/latest)
@@ -22,11 +22,11 @@
 
 | المنصة (Platform) | الحزمة الجاهزة (Release Asset) | رابط التحميل |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل لـ Windows](https://github.com/Amr603241/DeskLink/releases/latest) |
-| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل لـ Linux](https://github.com/Amr603241/DeskLink/releases/latest) |
-| **macOS** | `DeskLink-macos.tar.gz` | [تحميل لـ macOS](https://github.com/Amr603241/DeskLink/releases/latest) |
-| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل لـ Android](https://github.com/Amr603241/DeskLink/releases/latest) |
-| **iPhone (iOS)** | `DeskLink-ios-unsigned.ipa` + واجهة Safari PWA | [تحميل لـ iPhone](https://github.com/Amr603241/DeskLink/releases/latest) |
+| **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل مباشر (.exe)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink.exe) · [حزمة ZIP](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-windows-x64.zip) |
+| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل لـ Linux](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-linux-x64.tar.gz) |
+| **macOS** | `DeskLink-macos.tar.gz` | [تحميل لـ macOS](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-macos.tar.gz) |
+| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل لـ Android](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk) |
+| **iPhone (iOS)** | `DeskLink-ios-unsigned.ipa` + واجهة Safari PWA | [تحميل لـ iPhone](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-ios-unsigned.ipa) |
 
 > **تشغيل فوري على الهاتف (Android & iPhone):** يقدّم خادم `DeskLink` واجهة تحكم WebRTC متجاوبة مدمجة ([mobile.html](server/static/mobile.html)) بمجرد فتح عنوان الخادم `http://<SERVER_IP>:9000` في متصفح الهاتف أو عبر تطبيق `mobile/`.
 

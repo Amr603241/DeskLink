@@ -8,6 +8,7 @@ use tracing::{debug, info};
 pub struct NetworkStatus {
     pub local_ip: Option<String>,
     pub public_ip: Option<String>,
+    #[allow(dead_code)]
     pub port: u16,
     pub server_listening: bool,
     pub firewall_ok: bool,

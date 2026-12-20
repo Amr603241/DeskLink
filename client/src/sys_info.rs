@@ -20,6 +20,7 @@ pub fn collect_system_stats() -> SystemStats {
             .unwrap_or_else(|_| format!("x64 ({cpu_cores} Cores)"));
         let cpu_usage_percent = win_sys::sample_cpu_percent();
         let (ram_used_mb, ram_total_mb) = win_sys::memory_usage_mb();
+        let disk_c_free_gb = win_sys::disk_c_free_gb();
         let processes = win_sys::list_processes();
         SystemStats {
             hostname,
@@ -29,6 +30,7 @@ pub fn collect_system_stats() -> SystemStats {
             cpu_usage_percent,
             ram_used_mb,
             ram_total_mb,
+            disk_c_free_gb,
             processes,
         }
     }
@@ -43,6 +45,7 @@ pub fn collect_system_stats() -> SystemStats {
             cpu_usage_percent: 0.0,
             ram_used_mb: 0,
             ram_total_mb: 0,
+            disk_c_free_gb: None,
             processes: Vec::new(),
         }
     }
@@ -160,6 +163,7 @@ mod win_sys {
         let mut idle = FileTime::default();
         let mut kernel = FileTime::default();
         let mut user = FileTime::default();
+        // SAFETY: All three `FileTime` pointers are valid mutable stack references.
         let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
         if ok == 0 {
             return 0.0;
@@ -183,6 +187,7 @@ mod win_sys {
             let mut idle2 = FileTime::default();
             let mut kernel2 = FileTime::default();
             let mut user2 = FileTime::default();
+            // SAFETY: All three `FileTime` pointers are valid mutable stack references.
             if unsafe { GetSystemTimes(&mut idle2, &mut kernel2, &mut user2) } != 0 {
                 let c2 = (idle2.as_u64(), kernel2.as_u64(), user2.as_u64());
                 let d_idle = c2.0.saturating_sub(cur.0);
@@ -215,12 +220,38 @@ mod win_sys {
             ull_avail_virtual: 0,
             ull_avail_extended_virtual: 0,
         };
+        // SAFETY: `status` has `dw_length` initialized to `size_of::<MemoryStatusEx>()`.
         if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
             return (0, 0);
         }
         let total_mb = status.ull_total_phys / (1024 * 1024);
         let avail_mb = status.ull_avail_phys / (1024 * 1024);
         (total_mb.saturating_sub(avail_mb), total_mb)
+    }
+
+    pub fn disk_c_free_gb() -> Option<f32> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDiskFreeSpaceExW(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+        let path_utf16: [u16; 4] = [b'C' as u16, b':' as u16, b'\\' as u16, 0];
+        let mut avail: u64 = 0;
+        let mut total: u64 = 0;
+        let mut free: u64 = 0;
+        // SAFETY: `path_utf16` is NUL-terminated and all output pointers are valid stack `u64`s.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(path_utf16.as_ptr(), &mut avail, &mut total, &mut free)
+        };
+        if ok == 0 {
+            None
+        } else {
+            Some((avail as f64 / (1024.0 * 1024.0 * 1024.0)) as f32)
+        }
     }
 
     pub fn list_processes() -> Vec<SystemProcessInfo> {

@@ -3,6 +3,7 @@ use common::{DeviceId, ErrorCode, SignalMessage};
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -10,6 +11,9 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
 const MOBILE_PWA_HTML: &str = include_str!("../static/mobile.html");
+const MAX_WS_FRAME_BYTES: usize = 64 * 1024;
+const RATE_WINDOW_SECS: u64 = 10;
+const MAX_MSGS_PER_WINDOW: u32 = 120;
 
 /// Handles a single client connection: serves the Mobile WebRTC PWA for plain HTTP GETs,
 /// or runs the WebSocket signaling lifecycle for WebSocket upgrades.
@@ -42,6 +46,8 @@ pub async fn handle_connection(mut stream: TcpStream, addr: SocketAddr, state: A
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
 
     let mut registered: Option<(DeviceId, u64, mpsc::Receiver<SignalMessage>)> = None;
+    let mut rate_window_start = Instant::now();
+    let mut rate_msg_count: u32 = 0;
 
     loop {
         tokio::select! {
@@ -76,6 +82,29 @@ pub async fn handle_connection(mut stream: TcpStream, addr: SocketAddr, state: A
 
                 match frame {
                     Message::Text(text) => {
+                        if text.len() > MAX_WS_FRAME_BYTES {
+                            let _ = send_error(
+                                &mut ws_tx,
+                                ErrorCode::InvalidMessage,
+                                "signaling frame exceeds 64 KiB limit",
+                            )
+                            .await;
+                            continue;
+                        }
+                        if rate_window_start.elapsed().as_secs() >= RATE_WINDOW_SECS {
+                            rate_window_start = Instant::now();
+                            rate_msg_count = 0;
+                        }
+                        rate_msg_count = rate_msg_count.saturating_add(1);
+                        if rate_msg_count > MAX_MSGS_PER_WINDOW {
+                            let _ = send_error(
+                                &mut ws_tx,
+                                ErrorCode::InvalidMessage,
+                                "rate limit exceeded; slow down signaling requests",
+                            )
+                            .await;
+                            continue;
+                        }
                         let msg: SignalMessage = match serde_json::from_str(&text) {
                             Ok(m) => m,
                             Err(err) => {
@@ -170,12 +199,30 @@ where
         | SignalMessage::PeersInfo { .. }
         | SignalMessage::PeerEndpoints { .. } => true,
         SignalMessage::DiscoverPeers => {
+            if registered.is_none() {
+                return send_error(
+                    ws_tx,
+                    ErrorCode::NotRegistered,
+                    "send a register message before discovering peers",
+                )
+                .await
+                .is_ok();
+            }
             let peers = state.list_peers().await;
             send_json(ws_tx, &SignalMessage::PeersInfo { peers })
                 .await
                 .is_ok()
         }
         SignalMessage::QueryPeer { target } => {
+            if registered.is_none() {
+                return send_error(
+                    ws_tx,
+                    ErrorCode::NotRegistered,
+                    "send a register message before querying peers",
+                )
+                .await
+                .is_ok();
+            }
             let found = state.get_peer_endpoints(&target).await;
             let (found_flag, lan_ip, tailscale_ip, tailscale_dns) = match found {
                 Some((l, t, d)) => (true, l, t, d),

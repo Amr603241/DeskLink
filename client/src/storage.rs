@@ -102,6 +102,8 @@ pub struct ClientStorage {
     pub prefer_tailscale: bool,
     #[serde(default = "default_true")]
     pub auto_refresh_endpoints: bool,
+    #[serde(default)]
+    pub auto_lock_on_disconnect: bool,
     #[serde(default = "default_file_save_dir")]
     pub file_save_dir: String,
     #[serde(default)]
@@ -214,6 +216,7 @@ impl Default for ClientStorage {
             lan_discovery_enabled: true,
             prefer_tailscale: true,
             auto_refresh_endpoints: true,
+            auto_lock_on_disconnect: false,
             file_save_dir: default_file_save_dir(),
             confirm_file_receive: false,
             recording_dir: default_recording_dir(),
@@ -277,12 +280,61 @@ impl ClientStorage {
             })
     }
 
-    /// Hashes a plaintext unattended-access password with SHA-256.
+    /// Derives the deterministic wire digest for unattended-access authentication.
     pub fn hash_password(plain: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(b"desklink-unattended-v1:");
         hasher.update(plain.as_bytes());
         hex::encode(hasher.finalize())
+    }
+
+    /// Derives a salted PBKDF2-HMAC-SHA256 (100,000 iterations) storage hash
+    /// from a plaintext unattended-access password for persisting in `sessions.json`.
+    pub fn hash_password_salted(plain: &str) -> String {
+        use ring::pbkdf2;
+        use ring::rand::{SecureRandom, SystemRandom};
+        let wire = Self::hash_password(plain);
+        let mut salt = [0u8; 16];
+        let rng = SystemRandom::new();
+        let _ = rng.fill(&mut salt);
+        let mut dk = [0u8; 32];
+        let iters = std::num::NonZeroU32::new(100_000).expect("non-zero");
+        pbkdf2::derive(pbkdf2::PBKDF2_HMAC_SHA256, iters, &salt, wire.as_bytes(), &mut dk);
+        format!("$pbkdf2$100000${}${}", hex::encode(salt), hex::encode(dk))
+    }
+
+    /// Verifies an incoming wire digest against a stored salted PBKDF2 hash
+    /// (or legacy 64-char SHA-256 hex) in constant time.
+    pub fn verify_password_hash(incoming_wire: &str, stored: &str) -> bool {
+        use ring::pbkdf2;
+        if let Some(rest) = stored.strip_prefix("$pbkdf2$") {
+            let mut parts = rest.split('$');
+            let Some(iters_s) = parts.next() else { return false; };
+            let Some(salt_hex) = parts.next() else { return false; };
+            let Some(dk_hex) = parts.next() else { return false; };
+            let Ok(iters_n) = iters_s.parse::<u32>() else { return false; };
+            let Some(iters) = std::num::NonZeroU32::new(iters_n) else { return false; };
+            let Ok(salt) = hex::decode(salt_hex) else { return false; };
+            let Ok(dk) = hex::decode(dk_hex) else { return false; };
+            return pbkdf2::verify(
+                pbkdf2::PBKDF2_HMAC_SHA256,
+                iters,
+                &salt,
+                incoming_wire.as_bytes(),
+                &dk,
+            )
+            .is_ok();
+        }
+        let a = incoming_wire.as_bytes();
+        let b = stored.as_bytes();
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (&x, &y) in a.iter().zip(b.iter()) {
+            diff |= x ^ y;
+        }
+        diff == 0
     }
 
     /// Inserts or updates a session in the recent list and persists to disk.
@@ -452,5 +504,15 @@ mod tests {
         assert_eq!(&pkt[6..12], &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
         assert_eq!(&pkt[96..102], &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
         assert!(build_wol_magic_packet("invalid").is_err());
+    }
+
+    #[test]
+    fn salted_pbkdf2_password_verifies_and_rejects_wrong() {
+        let stored = ClientStorage::hash_password_salted("S3cr3t!");
+        assert!(stored.starts_with("$pbkdf2$100000$"));
+        let wire_ok = ClientStorage::hash_password("S3cr3t!");
+        let wire_bad = ClientStorage::hash_password("wrong");
+        assert!(ClientStorage::verify_password_hash(&wire_ok, &stored));
+        assert!(!ClientStorage::verify_password_hash(&wire_bad, &stored));
     }
 }

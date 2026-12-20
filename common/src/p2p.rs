@@ -50,6 +50,8 @@ pub struct SystemStats {
     pub cpu_usage_percent: f32,
     pub ram_used_mb: u64,
     pub ram_total_mb: u64,
+    #[serde(default)]
+    pub disk_c_free_gb: Option<f32>,
     pub processes: Vec<SystemProcessInfo>,
 }
 
@@ -115,6 +117,12 @@ pub enum P2pControlMessage {
         ok: bool,
         message: String,
     },
+    Ping {
+        ts_ms: u64,
+    },
+    Pong {
+        ts_ms: u64,
+    },
 }
 
 #[cfg(test)]
@@ -133,6 +141,10 @@ mod tests {
         let json = serde_json::to_vec(&msg).unwrap();
         let decoded: P2pControlMessage = serde_json::from_slice(&json).unwrap();
         assert_eq!(msg, decoded);
+
+        let ping = P2pControlMessage::Ping { ts_ms: 123456789 };
+        let p_json = serde_json::to_vec(&ping).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&p_json).unwrap(), ping);
     }
 
     #[test]
@@ -149,6 +161,10 @@ mod tests {
         let json = serde_json::to_vec(&msg).unwrap();
         let decoded: P2pControlMessage = serde_json::from_slice(&json).unwrap();
         assert_eq!(msg, decoded);
+
+        let ping = P2pControlMessage::Ping { ts_ms: 123456789 };
+        let p_json = serde_json::to_vec(&ping).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&p_json).unwrap(), ping);
     }
 
     #[test]
@@ -162,6 +178,7 @@ mod tests {
                 cpu_usage_percent: 34.5,
                 ram_used_mb: 8192,
                 ram_total_mb: 16384,
+                disk_c_free_gb: Some(120.5),
                 processes: vec![SystemProcessInfo {
                     pid: 1234,
                     name: "notepad.exe".into(),
@@ -172,5 +189,9 @@ mod tests {
         let json = serde_json::to_vec(&msg).unwrap();
         let decoded: P2pControlMessage = serde_json::from_slice(&json).unwrap();
         assert_eq!(msg, decoded);
+
+        let ping = P2pControlMessage::Ping { ts_ms: 123456789 };
+        let p_json = serde_json::to_vec(&ping).unwrap();
+        assert_eq!(serde_json::from_slice::<P2pControlMessage>(&p_json).unwrap(), ping);
     }
 }

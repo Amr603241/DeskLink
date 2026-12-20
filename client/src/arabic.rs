@@ -122,6 +122,25 @@ mod tests {
     }
 
     #[test]
+    fn lam_alef_ligatures_are_shaped() {
+        for word in ["لا", "لأ", "لإ", "لآ", "الاتصال"] {
+            let shaped = ar(word);
+            assert!(!shaped.is_empty());
+            assert_ne!(shaped, word);
+        }
+    }
+
+    #[test]
+    fn mixed_arabic_english_numbers_preserve_ltr_tokens() {
+        let out = ar("موارد المضيف: CPU 24% | IP 192.168.1.10");
+        assert!(out.contains("CPU 24%"), "expected intact 'CPU 24%' in {out:?}");
+        assert!(
+            out.contains("192.168.1.10"),
+            "expected intact '192.168.1.10' in {out:?}"
+        );
+    }
+
+    #[test]
     fn multiline_preserves_line_order() {
         let out = ar("السطر الأول\nالسطر الثاني");
         let lines: Vec<&str> = out.split('\n').collect();

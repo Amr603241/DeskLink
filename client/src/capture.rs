@@ -31,6 +31,77 @@ pub fn decode_quality_flag(v: u8) -> StreamQuality {
     }
 }
 
+/// Resend a static frame periodically so newly connected viewers receive an initial image.
+const STATIC_FRAME_RESEND_INTERVAL: Duration = Duration::from_millis(1500);
+
+/// Fast 64-bit fingerprint over the active BGRA pixel region (ignoring stride padding).
+pub(crate) fn fast_bgra_frame_hash(
+    frame: &[u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+) -> u64 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let row_bytes = width.saturating_mul(4);
+    let mut hash: u64 = (width as u64) << 32 | (height as u64);
+
+    for sy in 0..height {
+        let row_start = sy.saturating_mul(stride);
+        let Some(row) = frame.get(row_start..row_start + row_bytes) else {
+            break;
+        };
+        let mut chunks = row.chunks_exact(8);
+        for chunk in &mut chunks {
+            let word = u64::from_le_bytes([
+                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+            ]);
+            hash = (hash.rotate_left(5) ^ word).wrapping_mul(K);
+        }
+        for &b in chunks.remainder() {
+            hash = (hash.rotate_left(5) ^ (b as u64)).wrapping_mul(K);
+        }
+    }
+    hash
+}
+
+/// Tracks the last encoded frame fingerprint to skip redundant JPEG encoding on static screens.
+pub(crate) struct FrameDiffTracker {
+    last_state: Option<(u64, u32, u32, u8)>,
+    last_sent_at: Option<Instant>,
+}
+
+impl FrameDiffTracker {
+    pub(crate) fn new() -> Self {
+        Self {
+            last_state: None,
+            last_sent_at: None,
+        }
+    }
+
+    pub(crate) fn should_encode(
+        &mut self,
+        hash: u64,
+        out_w: u32,
+        out_h: u32,
+        jpeg_quality: u8,
+        now: Instant,
+        force_interval: Duration,
+    ) -> bool {
+        let state = (hash, out_w, out_h, jpeg_quality);
+        let changed = self.last_state != Some(state);
+        let expired = self
+            .last_sent_at
+            .is_none_or(|t| now.saturating_duration_since(t) >= force_interval);
+        if changed || expired {
+            self.last_state = Some(state);
+            self.last_sent_at = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Spawns a dedicated OS thread for `scrap::Capturer` (which is `!Send` on some platforms)
 /// and emits JPEG-encoded frames via a latest-frame-only `watch` channel until `stop_flag` is set.
 pub fn spawn_capture_thread(
@@ -47,6 +118,7 @@ pub fn spawn_capture_thread(
 
         let mut rgb_buf = Vec::with_capacity((width * height * 3) as usize);
         let mut jpeg_buf = Vec::with_capacity(128 * 1024);
+        let mut diff_tracker = FrameDiffTracker::new();
 
         while !stop_flag.load(Ordering::Relaxed) {
             let requested_idx = monitor_index.load(Ordering::Relaxed);
@@ -81,6 +153,23 @@ pub fn spawn_capture_thread(
                     } else {
                         (width, height)
                     };
+
+                    let frame_hash =
+                        fast_bgra_frame_hash(&frame, width as usize, height as usize, stride);
+                    if !diff_tracker.should_encode(
+                        frame_hash,
+                        out_w,
+                        out_h,
+                        jpeg_quality,
+                        tick_start,
+                        STATIC_FRAME_RESEND_INTERVAL,
+                    ) {
+                        let elapsed = tick_start.elapsed();
+                        if elapsed < frame_interval {
+                            thread::sleep(frame_interval - elapsed);
+                        }
+                        continue;
+                    }
 
                     rgb_buf.resize((out_w * out_h * 3) as usize, 0);
                     for oy in 0..out_h as usize {
@@ -164,5 +253,69 @@ fn create_capturer(requested_idx: usize) -> Option<(Capturer, u32, u32)> {
             error!(%err, idx, "Failed to initialize screen capturer");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn static_frames_are_skipped_until_force_interval_and_diff_frames_accepted() {
+        let mut frame_a = vec![0x12u8; 16 * 16 * 4];
+        let mut frame_b = frame_a.clone();
+        frame_b[40] ^= 0x01; // single-byte pixel change
+
+        let hash_a1 = fast_bgra_frame_hash(&frame_a, 16, 16, 16 * 4);
+        let hash_a2 = fast_bgra_frame_hash(&frame_a, 16, 16, 16 * 4);
+        let hash_b = fast_bgra_frame_hash(&frame_b, 16, 16, 16 * 4);
+
+        assert_eq!(hash_a1, hash_a2);
+        assert_ne!(hash_a1, hash_b);
+
+        let mut tracker = FrameDiffTracker::new();
+        let t0 = Instant::now();
+        let interval = Duration::from_millis(1500);
+
+        // First frame is always encoded.
+        assert!(tracker.should_encode(hash_a1, 16, 16, 75, t0, interval));
+        // Identical frame shortly after is skipped.
+        assert!(!tracker.should_encode(
+            hash_a2,
+            16,
+            16,
+            75,
+            t0 + Duration::from_millis(200),
+            interval
+        ));
+        // Different frame is accepted immediately.
+        assert!(tracker.should_encode(
+            hash_b,
+            16,
+            16,
+            75,
+            t0 + Duration::from_millis(250),
+            interval
+        ));
+        // Identical frame after force_interval is resent as keyframe.
+        assert!(tracker.should_encode(
+            hash_b,
+            16,
+            16,
+            75,
+            t0 + Duration::from_millis(1800),
+            interval
+        ));
+        // Quality change triggers immediate encode even with identical pixels.
+        assert!(tracker.should_encode(
+            hash_b,
+            16,
+            16,
+            90,
+            t0 + Duration::from_millis(1850),
+            interval
+        ));
+        // Avoid unused mut warning in case frame_a is mutated later.
+        frame_a[0] = 0x12;
     }
 }

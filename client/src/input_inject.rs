@@ -1,4 +1,6 @@
-use common::{InputEvent, MouseButton};
+use common::InputEvent;
+#[cfg(not(target_os = "windows"))]
+use common::MouseButton;
 #[cfg(not(target_os = "windows"))]
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -114,6 +116,7 @@ mod win_input {
     }
 
     fn norm_to_virtual_abs(norm_x: f32, norm_y: f32) -> (i32, i32) {
+        // SAFETY: `GetSystemMetrics` is a stateless Win32 query taking integer metric constants.
         unsafe {
             let pw = GetSystemMetrics(SM_CXSCREEN).max(1);
             let ph = GetSystemMetrics(SM_CYSCREEN).max(1);
@@ -126,6 +129,7 @@ mod win_input {
     }
 
     fn send_single(input: &Input, log_always: bool, label: &str) -> u32 {
+        // SAFETY: `input` points to a valid `#[repr(C)]` `Input` struct of size `size_of::<Input>()`.
         let sent = unsafe { SendInput(1, input, std::mem::size_of::<Input>() as i32) };
         if sent > 0 {
             super::HOST_INJ_COUNT.fetch_add(1, Ordering::Relaxed);
