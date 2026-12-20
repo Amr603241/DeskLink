@@ -3,7 +3,7 @@ use crate::app::{is_installed_in_local_appdata, ActiveTab, DeskLinkApp, HomeFilt
 use crate::arabic::{ar, tr};
 use crate::audit_log::SessionAuditLog;
 use crate::bridge::{ServerStatus, UiCommand};
-use crate::net_auto::build_invite_link;
+use crate::net_auto::{build_invite_link, open_url_in_browser};
 use crate::settings_ui::SettingsSection;
 use crate::storage::SavedSession;
 use crate::ui::theme::{ANYDESK_RED, CARD_PALETTE, STATUS_GREEN, STATUS_RED, STATUS_YELLOW};
@@ -167,6 +167,36 @@ impl DeskLinkApp {
                                 {
                                     self.tailscale_connecting = true;
                                     let _ = self.cmd_tx.send(UiCommand::ConnectTailscaleOneClick);
+                                }
+                            }
+
+                            if let Some(web_ip) = self
+                                .network_endpoints
+                                .tailscale_ip
+                                .as_deref()
+                                .or(self.network_endpoints.lan_ip.as_deref())
+                            {
+                                let pwa_url = format!("http://{web_ip}:9000");
+                                ui.separator();
+                                ui.label(ar(&format!("📱 واجهة الهاتف: {pwa_url}")));
+                                if ui
+                                    .add(
+                                        egui::Button::new(ar("نسخ رابط الهاتف"))
+                                            .rounding(egui::Rounding::same(6.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    ctx.copy_text(pwa_url.clone());
+                                    self.status_banner = Some(format!("تم نسخ رابط الهاتف: {pwa_url}"));
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(ar("فتح PWA"))
+                                            .rounding(egui::Rounding::same(6.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    open_url_in_browser(&pwa_url);
                                 }
                             }
                             if ui

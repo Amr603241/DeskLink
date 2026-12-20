@@ -195,6 +195,35 @@ impl DeskLinkApp {
 
                 ui.separator();
 
+                // TailRemote-style quick streaming mode pill (Data Saver / Balanced / Maxxing)
+                let cur_q = self
+                    .sessions
+                    .get(&peer_id)
+                    .map(|s| s.stream_quality)
+                    .unwrap_or(StreamQuality::Balanced);
+                let (q_lbl, q_col, next_q) = match cur_q {
+                    StreamQuality::Fast => ("Data Saver", STATUS_YELLOW, StreamQuality::Balanced),
+                    StreamQuality::Balanced => ("Balanced", STATUS_GREEN, StreamQuality::HighQuality),
+                    StreamQuality::HighQuality => ("Maxxing", ANYDESK_RED, StreamQuality::Fast),
+                };
+                if ui
+                    .add(
+                        egui::Button::new(egui::RichText::new(format!("⚡ {q_lbl}")).color(q_col).size(12.0))
+                            .rounding(egui::Rounding::same(6.0))
+                            .min_size(egui::vec2(0.0, 26.0)),
+                    )
+                    .on_hover_text(ar("تبديل وضع البث السريع: Maxxing / Balanced / Data Saver"))
+                    .clicked()
+                {
+                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                        s.stream_quality = next_q;
+                    }
+                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                        peer_id: peer_id.clone(),
+                        msg: P2pControlMessage::SetQuality(next_q),
+                    });
+                }
+
                 // Quick-access live session pills
                 if permissions.allow_audio {
                     let audio_lbl = if _audio_muted { "🔇" } else { "🔊" };
@@ -726,6 +755,77 @@ impl DeskLinkApp {
                 || s.show_chat_panel
                 || s.show_system_monitor
         }).unwrap_or(false);
+        // 3-Zone File Drop (Downloads / Desktop / Clipboard)
+        let (hovered_files, dropped_files, pointer_pos) = ctx.input(|i| {
+            (
+                !i.raw.hovered_files.is_empty(),
+                i.raw.dropped_files.clone(),
+                i.pointer.hover_pos().or_else(|| i.pointer.interact_pos()),
+            )
+        });
+        if hovered_files {
+            let zone_h = 64.0;
+            let bar_rect = egui::Rect::from_min_max(
+                egui::pos2(rect.min.x + 12.0, (rect.max.y - zone_h - 12.0).max(rect.min.y)),
+                egui::pos2(rect.max.x - 12.0, rect.max.y - 12.0),
+            );
+            let w3 = bar_rect.width() / 3.0;
+            let zones = [
+                ("📥 التنزيلات (Downloads)", egui::Color32::from_rgba_unmultiplied(30, 58, 138, 220)),
+                ("🖥 سطح المكتب (Desktop)", egui::Color32::from_rgba_unmultiplied(20, 83, 45, 220)),
+                ("📋 الحافظة (Clipboard)", egui::Color32::from_rgba_unmultiplied(153, 27, 27, 220)),
+            ];
+            for (idx, (label, bg)) in zones.iter().enumerate() {
+                let zr = egui::Rect::from_min_max(
+                    egui::pos2(bar_rect.min.x + w3 * idx as f32 + 4.0, bar_rect.min.y),
+                    egui::pos2(bar_rect.min.x + w3 * (idx + 1) as f32 - 4.0, bar_rect.max.y),
+                );
+                let is_over = pointer_pos.is_some_and(|p| zr.contains(p));
+                ui.painter().rect_filled(zr, 8.0, *bg);
+                if is_over {
+                    ui.painter().rect_stroke(zr, 8.0, egui::Stroke::new(2.0_f32, egui::Color32::WHITE));
+                }
+                ui.painter().text(
+                    zr.center(),
+                    egui::Align2::CENTER_CENTER,
+                    ar(label),
+                    egui::FontId::proportional(13.0),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
+        if !dropped_files.is_empty() {
+            let zone_idx = pointer_pos
+                .map(|p| {
+                    let rel = ((p.x - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 0.999);
+                    (rel * 3.0) as usize
+                })
+                .unwrap_or(0);
+            for df in dropped_files {
+                if let Some(path) = df.path {
+                    if zone_idx == 2 {
+                        let text = std::fs::read(&path)
+                            .ok()
+                            .filter(|b| b.len() <= 256 * 1024)
+                            .and_then(|b| String::from_utf8(b).ok())
+                            .unwrap_or_else(|| path.to_string_lossy().to_string());
+                        let _ = self.cmd_tx.send(UiCommand::SendClipboard {
+                            to: peer_id.clone(),
+                            text,
+                        });
+                        self.status_banner = Some("تم إرسال محتوى الملف إلى حافظة المضيف".into());
+                    } else {
+                        let _ = self.cmd_tx.send(UiCommand::UploadFile {
+                            peer_id: peer_id.clone(),
+                            local_path: path.clone(),
+                        });
+                        let zone_name = if zone_idx == 1 { "Desktop" } else { "Downloads" };
+                        self.status_banner = Some(format!("جاري إرسال الملف ({zone_name})..."));
+                    }
+                }
+            }
+        }
+
         let whiteboard_blocking = whiteboard_active && whiteboard_tool != WhiteboardTool::Laser;
         if allow_input
             && !whiteboard_blocking

@@ -3,6 +3,43 @@ use super::file_transfer::{
 };
 use super::*;
 
+#[cfg(target_os = "windows")]
+const ES_CONTINUOUS: u32 = 0x8000_0000;
+#[cfg(target_os = "windows")]
+const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+#[cfg(target_os = "windows")]
+const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
+
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetThreadExecutionState(es_flags: u32) -> u32;
+}
+
+struct SleepInhibitGuard;
+
+impl SleepInhibitGuard {
+    fn acquire() -> Self {
+        #[cfg(target_os = "windows")]
+        unsafe {
+            // SAFETY: Calling Win32 kernel32!SetThreadExecutionState with standard execution-state
+            // flags for the current host session thread; restored to ES_CONTINUOUS on Drop.
+            let _ = SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+        }
+        Self
+    }
+}
+
+impl Drop for SleepInhibitGuard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "windows")]
+        unsafe {
+            // SAFETY: Restores normal OS sleep/display power policy when the remote session ends.
+            let _ = SetThreadExecutionState(ES_CONTINUOUS);
+        }
+    }
+}
+
 pub(super) async fn start_host_webrtc(
     my_id: DeviceId,
     viewer_id: DeviceId,
@@ -102,6 +139,7 @@ pub(super) async fn start_host_webrtc(
                 dc.on_open(Box::new(move || {
                     Box::pin(async move {
                         info!("Host video DataChannel opened");
+                        let _sleep_guard = SleepInhibitGuard::acquire();
                         let (frame_tx, mut frame_rx) = tokio::sync::watch::channel(None);
                         spawn_capture_thread(frame_tx, Arc::clone(&stop), mon, qual);
 

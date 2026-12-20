@@ -337,6 +337,7 @@ pub struct DeskLinkApp {
     pub(crate) ab_edit_fav: bool,
     pub(crate) available_update: Option<UpdateInfo>,
     pub(crate) audit_log: SessionAuditLog,
+    pub(crate) auto_connect_target: Option<DeviceId>,
 }
 
 impl DeskLinkApp {
@@ -530,6 +531,7 @@ impl DeskLinkApp {
             ab_edit_fav: true,
             available_update: None,
             audit_log,
+            auto_connect_target: None,
         }
     }
 
@@ -616,6 +618,10 @@ impl DeskLinkApp {
                         if self.storage.permanent_id.is_none() {
                             self.storage.permanent_id = Some(id.clone());
                             self.storage.save();
+                        }
+                        if let Some(target) = self.auto_connect_target.take() {
+                            self.remote_id_input = target.formatted();
+                            self.connect_to_id(target, None);
                         }
                     }
                     self.server_status = state;
