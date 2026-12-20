@@ -1116,7 +1116,7 @@ impl DeskLinkApp {
                         ui.horizontal(|ui| {
                             ui.colored_label(
                                 STATUS_GREEN,
-                                ar(&format!("✨ يتوفر إصدار جديد من DeskLink ({})", upd.latest_version)),
+                                ar(&format!("يتوفر إصدار جديد من DeskLink ({})", upd.latest_version)),
                             );
                             if ui.small_button(ar("تنزيل التحديث")).clicked() {
                                 open_url_in_browser(&upd.download_url);

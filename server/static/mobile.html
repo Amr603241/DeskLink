@@ -4,47 +4,73 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#ef443b" />
-  <title>DeskLink — التحكم عن بُعد</title>
+  <title>DeskLink</title>
   <style>
     :root {
-      --red:#ef443b; --red-dark:#d6352d; --bg:#12141a; --card:#1b1e27; --card2:#232734;
-      --border:#2d3240; --txt:#f1f3f8; --muted:#9aa1b2; --green:#22c55e; --amber:#f59e0b;
+      --red:#ef443b; --red-dark:#d6352d; --bg:#f3f4f6; --card:#ffffff; --card2:#f8fafc;
+      --border:#e2e8f0; --txt:#1e293b; --muted:#64748b; --green:#22c55e;
     }
-    body.light {
-      --bg:#f4f5f8; --card:#ffffff; --card2:#eef0f5; --border:#d8dde8; --txt:#181a20; --muted:#5f6675;
+    body.dark {
+      --bg:#12141a; --card:#1b1e27; --card2:#232734; --border:#2d3240; --txt:#f1f3f8; --muted:#9aa1b2;
     }
     * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,sans-serif; background:var(--bg); color:var(--txt); min-height:100dvh; display:flex; flex-direction:column; }
-    header { background:var(--card); border-bottom:1px solid var(--border); padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
-    .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:17px; }
-    .dot { width:10px; height:10px; border-radius:50%; background:var(--red); display:inline-block; }
-    .dot.ok { background:var(--green); }
-    .hdr-actions { display:flex; align-items:center; gap:6px; }
-    .pill { background:var(--card2); border:1px solid var(--border); color:var(--txt); border-radius:8px; padding:5px 9px; font-size:12px; cursor:pointer; }
-    main { flex:1; display:flex; flex-direction:column; padding:12px; gap:12px; max-width:780px; width:100%; margin:0 auto; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px; }
-    .card-title { font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:space-between; }
-    label { font-size:12px; color:var(--muted); }
-    input, select { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--txt); font-size:14px; outline:none; }
-    input:focus { border-color:var(--red); }
-    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-    button { border:none; border-radius:8px; padding:10px 13px; font-size:13px; font-weight:600; cursor:pointer; background:var(--card2); color:var(--txt); }
-    button.primary { background:var(--red); color:#fff; flex:1; }
-    button.primary:active { background:var(--red-dark); }
-    button.sm { padding:6px 10px; font-size:12px; }
-    button.danger { background:#7f1d1d; color:#fecaca; }
-    .status { font-size:12px; color:var(--muted); min-height:16px; }
-    .ab-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; background:var(--card2); border:1px solid var(--border); border-radius:8px; }
-    .ab-info { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
-    .ab-name { font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .ab-sub { font-size:11px; color:var(--muted); font-family:monospace; }
+
+    /* Top Red AppBar like AnyDesk */
+    header { background:var(--red); color:#fff; height:54px; padding:0 14px; display:flex; align-items:center; justify-content:space-between; box-shadow:0 2px 8px rgba(0,0,0,.18); position:sticky; top:0; z-index:20; }
+    .hdr-left { display:flex; align-items:center; gap:12px; }
+    .menu-btn { background:transparent; border:none; color:#fff; font-size:22px; padding:4px 6px; cursor:pointer; line-height:1; }
+    .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:20px; letter-spacing:.2px; }
+    .status-badge { width:26px; height:26px; border-radius:50%; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; background:rgba(0,0,0,.12); }
+    .status-badge.ok { background:var(--green); border-color:#fff; }
+
+    main { flex:1; display:flex; flex-direction:column; padding:12px; gap:12px; max-width:680px; width:100%; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .card-lbl { font-size:12px; color:var(--muted); margin-bottom:8px; font-weight:600; }
+
+    /* Your Address Row */
+    .addr-row { display:flex; align-items:center; gap:8px; }
+    .addr-icon { width:40px; height:40px; border-radius:6px; background:#b91c1c; color:#fff; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+    .addr-pill { flex:1; background:var(--red); color:#fff; border-radius:6px; height:40px; padding:0 12px; display:flex; align-items:center; justify-content:space-between; font-size:18px; font-weight:700; font-family:monospace; letter-spacing:1px; cursor:pointer; }
+    .dots-btn { background:transparent; border:none; color:#fff; font-size:18px; cursor:pointer; padding:4px; }
+
+    /* Remote Address Row */
+    .remote-row { display:flex; align-items:center; gap:8px; }
+    .remote-input { flex:1; border:none; border-bottom:2px solid var(--red); background:transparent; color:var(--txt); font-size:18px; padding:6px 4px; outline:none; font-family:monospace; letter-spacing:.5px; }
+    .go-btn { width:42px; height:42px; border-radius:6px; border:none; background:var(--red); color:#fff; font-size:20px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .go-btn:active { background:var(--red-dark); }
+    .status-line { font-size:11px; color:var(--muted); margin-top:6px; display:flex; justify-content:space-between; align-items:center; }
+
+    /* Section toolbar & 2-col device grid */
+    .sec-bar { display:flex; align-items:center; justify-content:space-between; padding:2px 4px; }
+    .sec-title { font-size:13px; font-weight:700; color:var(--muted); }
+    .grid-2 { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+    .dev-card { position:relative; border-radius:8px; height:112px; padding:10px; color:#fff; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.15); }
+    .dev-top { display:flex; align-items:center; justify-content:space-between; }
+    .dev-dot { width:16px; height:16px; border-radius:50%; border:2px solid #fff; background:#ef4444; display:flex; align-items:center; justify-content:center; font-size:10px; }
+    .dev-dot.on { background:var(--green); }
+    .dev-star { font-size:16px; opacity:.9; }
+    .dev-bot { display:flex; align-items:flex-end; justify-content:space-between; gap:4px; }
+    .dev-name { font-weight:700; font-size:13px; text-shadow:0 1px 3px rgba(0,0,0,.5); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .dev-id { font-size:11px; opacity:.9; font-family:monospace; text-shadow:0 1px 3px rgba(0,0,0,.5); }
+    .dev-more { background:transparent; border:none; color:#fff; font-size:16px; padding:2px 4px; cursor:pointer; }
+
+    /* Slide-out Menu Drawer (Settings / External Server) */
+    .menu-backdrop { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:40; }
+    .menu-backdrop.open { display:block; }
+    .side-menu { position:fixed; top:0; bottom:0; width:290px; max-width:85vw; background:var(--card); color:var(--txt); z-index:45; padding:16px; display:flex; flex-direction:column; gap:12px; box-shadow:0 0 24px rgba(0,0,0,.35); transition:transform .2s; }
+    html[dir="rtl"] .side-menu { right:0; transform:translateX(100%); }
+    html[dir="ltr"] .side-menu { left:0; transform:translateX(-100%); }
+    .side-menu.open { transform:translateX(0) !important; }
+    .side-menu input { width:100%; padding:9px 10px; border-radius:6px; border:1px solid var(--border); background:var(--card2); color:var(--txt); font-size:13px; }
+    .btn { border:none; border-radius:6px; padding:9px 12px; font-size:13px; font-weight:600; cursor:pointer; background:var(--card2); color:var(--txt); border:1px solid var(--border); }
+    .btn.primary { background:var(--red); color:#fff; border:none; }
 
     /* Session Viewer */
     #viewerWrap { display:none; flex:1; flex-direction:column; position:fixed; inset:0; background:#000; z-index:50; }
     #toolbar { background:#181b23; border-bottom:1px solid #2d3240; padding:6px 8px; display:flex; align-items:center; gap:5px; overflow-x:auto; }
-    #toolbar button { padding:6px 9px; font-size:12px; white-space:nowrap; background:#272c38; color:#f1f3f8; }
+    #toolbar button { padding:6px 9px; font-size:12px; white-space:nowrap; background:#272c38; color:#f1f3f8; border:none; border-radius:6px; cursor:pointer; }
     #toolbar button.active { background:var(--red); color:#fff; }
     .hud-badge { font-size:11px; color:#d1d5db; background:#111319; border:1px solid #2d3240; border-radius:6px; padding:4px 7px; white-space:nowrap; margin-inline-start:auto; }
     #canvasBox { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; touch-action:none; position:relative; }
@@ -52,8 +78,7 @@
     #drawCanvas { position:absolute; pointer-events:none; }
     #kbInput { position:fixed; bottom:-120px; opacity:0; }
 
-    /* Sub-panels / Drawers inside Session */
-    .drawer { display:none; position:fixed; left:8px; right:8px; top:52px; max-height:74dvh; overflow-y:auto; background:#1b1e27; color:#f1f3f8; border:1px solid #2d3240; border-radius:12px; padding:12px; z-index:70; box-shadow:0 12px 32px rgba(0,0,0,.6); }
+    .drawer { display:none; position:fixed; left:8px; right:8px; top:52px; max-height:74dvh; overflow-y:auto; background:#1b1e27; color:#f1f3f8; border:1px solid #2d3240; border-radius:10px; padding:12px; z-index:70; box-shadow:0 12px 32px rgba(0,0,0,.6); }
     .drawer.open { display:flex; flex-direction:column; gap:10px; }
     .drawer h4 { margin:0; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
     .grid-btns { display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:6px; }
@@ -63,48 +88,75 @@
     .stat-lbl { font-size:11px; color:#9aa1b2; }
     .list-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 8px; background:#12141a; border:1px solid #2d3240; border-radius:7px; font-size:12px; }
     .proc-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sm-btn { border:none; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:600; cursor:pointer; background:#272c38; color:#f1f3f8; }
+    .sm-btn.danger { background:#7f1d1d; color:#fecaca; }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand"><span class="dot" id="srvDot"></span> DeskLink</div>
-    <div class="hdr-actions">
-      <small id="myIdLbl" style="color:var(--muted);font-family:monospace">--- --- ---</small>
-      <button class="pill" id="themeBtn" title="تبديل المظهر">🌓</button>
-      <button class="pill" id="langBtn">EN</button>
+    <div class="hdr-left">
+      <button class="menu-btn" id="openMenuBtn">☰</button>
+      <div class="brand">◈ DeskLink</div>
     </div>
+    <div class="status-badge" id="hdrStatus" title="حالة الاتصال">✓</div>
   </header>
 
   <main id="homeView">
+    <!-- Your Address Card -->
     <div class="card">
-      <div class="card-title"><span id="tConnectTitle">اتصال سريع بجهاز بعيد</span></div>
-      <label id="tWsLbl">عنوان خادم الإشارة (WebSocket)</label>
-      <input id="wsUrl" placeholder="ws://192.168.1.10:9000" />
-      <label id="tIdLbl">معرّف الجهاز البعيد (9 أرقام)</label>
-      <input id="targetId" inputmode="numeric" maxlength="11" placeholder="123 456 789" />
-      <label id="tPwLbl">كلمة مرور الوصول غير المراقب (اختياري)</label>
-      <input id="pwInput" type="password" placeholder="اتركه فارغاً لطلب الموافقة" />
-      <div class="row">
-        <button class="primary" id="connectBtn">⚡ اتصال بالجهاز</button>
-        <button id="reconnBtn">↻ إعادة ربط</button>
+      <div class="card-lbl" id="tYourAddr">عنوانك</div>
+      <div class="addr-row">
+        <div class="addr-icon">🖥</div>
+        <div class="addr-pill" id="copyIdPill" title="نسخ المعرف">
+          <span id="myIdLbl">--- --- ---</span>
+          <button class="dots-btn" id="addrMenuBtn">⋮</button>
+        </div>
       </div>
-      <div class="status" id="statusTxt">جاري الاتصال بالخادم...</div>
     </div>
 
+    <!-- Remote Address Card -->
     <div class="card">
-      <div class="card-title">
-        <span id="tAbTitle">دفتر العناوين والمفضلة</span>
-        <button class="sm" id="addAbBtn">+ حفظ المعرف الحالي</button>
+      <div class="card-lbl" id="tRemoteAddr">العنوان البعيد</div>
+      <div class="remote-row">
+        <input class="remote-input" id="targetId" inputmode="numeric" maxlength="11" placeholder="123 456 789" />
+        <button class="go-btn" id="connectBtn">➜</button>
       </div>
-      <div id="abList" style="display:flex;flex-direction:column;gap:6px"></div>
+      <div class="status-line">
+        <span id="statusTxt">جاري البحث التلقائي في الشبكة المحلية والخارجية...</span>
+        <span id="routeBadge" style="font-weight:600"></span>
+      </div>
     </div>
 
-    <div class="card" style="font-size:12px;color:var(--muted);line-height:1.6">
-      <b id="tGuideTitle" style="color:var(--txt)">مزايا التطبيق الكاملة:</b>
-      <span id="tGuideBody">اتصال WebRTC مباشر • تحكم بالماوس والكيبورد + اختصارات Windows • مراقب النظام والعمليات وإنهاء التطبيقات • تصفح وتنزيل الملفات • السبورة التفاعلية • قياس Ping و FPS الفعلي.</span>
+    <!-- Discovered & Saved Devices Grid -->
+    <div class="sec-bar">
+      <span class="sec-title" id="tDevicesTitle">الأجهزة المكتشفة والمفضلة</span>
+      <button class="btn" style="padding:4px 9px;font-size:11px" id="scanBtn">↻ بحث</button>
     </div>
+    <div class="grid-2" id="deviceGrid"></div>
   </main>
 
+  <!-- Side Settings Drawer (Hidden by default so main UI stays clean like AnyDesk) -->
+  <div class="menu-backdrop" id="menuBackdrop"></div>
+  <aside class="side-menu" id="sideMenu">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b style="font-size:16px;color:var(--red)">DeskLink v1.0.2</b>
+      <button class="btn" id="closeMenuBtn" style="padding:4px 9px">✕</button>
+    </div>
+    <div style="font-size:12px;color:var(--muted)" id="tSettingsNote">
+      يتصل التطبيق تلقائياً بالأجهزة في الشبكة المحلية (Wi-Fi)، ويمكنك أيضاً ضبط خادم خارجي (VPS / Tailscale) للاتصال من أي مكان:
+    </div>
+    <label style="font-size:12px;color:var(--muted)" id="tExtSrvLbl">خادم خارجي / VPS (اختياري):</label>
+    <input id="wsUrl" placeholder="wss://your-domain.com" />
+    <label style="font-size:12px;color:var(--muted)" id="tPwLbl">كلمة مرور الوصول غير المراقب (اختياري):</label>
+    <input id="pwInput" type="password" placeholder="••••••" />
+    <button class="btn primary" id="saveSrvBtn">حفظ وإعادة الاتصال</button>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn" style="flex:1" id="langBtn">English</button>
+      <button class="btn" style="flex:1" id="themeBtn">🌓 المظهر</button>
+    </div>
+  </aside>
+
+  <!-- Active Remote Session Screen -->
   <div id="viewerWrap">
     <div id="toolbar">
       <button style="background:var(--red);color:#fff" id="discBtn">قطع</button>
@@ -123,66 +175,60 @@
     </div>
     <input id="kbInput" autocomplete="off" autocorrect="off" autocapitalize="off" />
 
-    <!-- Control & Shortcuts Drawer -->
     <div class="drawer" id="ctrlDrawer">
-      <h4><span>⌨ لوحة المفاتيح والماوس</span><button class="sm" onclick="closeDrawers()">✕</button></h4>
-      <div class="row">
-        <button class="sm" id="kbBtn">فتح كيبورد الهاتف</button>
-        <button class="sm" id="rightClickBtn">نقرة يمين</button>
-        <button class="sm" id="dblClickBtn">نقر مزدوج</button>
-        <button class="sm" id="scrollUpBtn">▲ تمرير</button>
-        <button class="sm" id="scrollDnBtn">▼ تمرير</button>
+      <h4><span>⌨ لوحة المفاتيح والماوس</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="sm-btn" id="kbBtn">فتح كيبورد الهاتف</button>
+        <button class="sm-btn" id="rightClickBtn">نقرة يمين</button>
+        <button class="sm-btn" id="dblClickBtn">نقر مزدوج</button>
+        <button class="sm-btn" id="scrollUpBtn">▲ تمرير</button>
+        <button class="sm-btn" id="scrollDnBtn">▼ تمرير</button>
       </div>
       <div class="grid-btns">
-        <button class="sm" onclick="tapKey('LWin',{})">⊞ Win</button>
-        <button class="sm" onclick="comboKey('r',{meta:true})">Win + R</button>
-        <button class="sm" onclick="comboKey('e',{meta:true})">Win + E</button>
-        <button class="sm" onclick="comboKey('d',{meta:true})">Win + D</button>
-        <button class="sm" onclick="comboKey('l',{meta:true})">Win + L</button>
-        <button class="sm" onclick="comboKey('Tab',{alt:true})">Alt + Tab</button>
-        <button class="sm" onclick="comboKey('Escape',{ctrl:true,shift:true})">Ctrl+Shift+Esc</button>
-        <button class="sm" onclick="sendCtrl({kind:'ctrl_alt_del'})">Ctrl+Alt+Del</button>
-        <button class="sm" onclick="tapKey('Enter',{})">Enter</button>
-        <button class="sm" onclick="tapKey('Escape',{})">Esc</button>
-        <button class="sm" onclick="tapKey('Backspace',{})">Backspace</button>
-        <button class="sm" onclick="tapKey('Tab',{})">Tab</button>
+        <button class="sm-btn" onclick="tapKey('LWin',{})">⊞ Win</button>
+        <button class="sm-btn" onclick="comboKey('r',{meta:true})">Win + R</button>
+        <button class="sm-btn" onclick="comboKey('e',{meta:true})">Win + E</button>
+        <button class="sm-btn" onclick="comboKey('d',{meta:true})">Win + D</button>
+        <button class="sm-btn" onclick="comboKey('l',{meta:true})">Win + L</button>
+        <button class="sm-btn" onclick="comboKey('Tab',{alt:true})">Alt + Tab</button>
+        <button class="sm-btn" onclick="comboKey('Escape',{ctrl:true,shift:true})">Ctrl+Shift+Esc</button>
+        <button class="sm-btn" onclick="sendCtrl({kind:'ctrl_alt_del'})">Ctrl+Alt+Del</button>
+        <button class="sm-btn" onclick="tapKey('Enter',{})">Enter</button>
+        <button class="sm-btn" onclick="tapKey('Escape',{})">Esc</button>
+        <button class="sm-btn" onclick="tapKey('Backspace',{})">Backspace</button>
+        <button class="sm-btn" onclick="tapKey('Tab',{})">Tab</button>
       </div>
     </div>
 
-    <!-- Display Drawer -->
     <div class="drawer" id="dispDrawer">
-      <h4><span>🖥 خيارات العرض والأمان</span><button class="sm" onclick="closeDrawers()">✕</button></h4>
-      <div class="row">
-        <button class="sm" id="fitBtn">ملاءمة / ملء</button>
-        <button class="sm" id="fsBtn">شاشة كاملة</button>
-        <button class="sm" onclick="sendCtrl({kind:'switch_monitor'})">تبديل الشاشة</button>
-        <button class="sm danger" onclick="sendCtrl({kind:'lock_session'})">قفل الجلسة</button>
-      </div>
-      <div class="row">
-        <button class="sm" onclick="wbClear()">مسح السبورة</button>
+      <h4><span>🖥 خيارات العرض والأمان</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="sm-btn" id="fitBtn">ملاءمة / ملء</button>
+        <button class="sm-btn" id="fsBtn">شاشة كاملة</button>
+        <button class="sm-btn" onclick="sendCtrl({kind:'switch_monitor'})">تبديل الشاشة</button>
+        <button class="sm-btn" onclick="wbClear()">مسح السبورة</button>
+        <button class="sm-btn danger" onclick="sendCtrl({kind:'lock_session'})">قفل الجلسة</button>
       </div>
     </div>
 
-    <!-- System Monitor Drawer -->
     <div class="drawer" id="sysDrawer">
-      <h4><span>📊 مراقب النظام والعمليات</span><button class="sm" onclick="refreshStats()">↻ تحديث</button><button class="sm" onclick="closeDrawers()">✕</button></h4>
+      <h4><span>📊 مراقب النظام والعمليات</span><button class="sm-btn" onclick="refreshStats()">↻ تحديث</button><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
       <div id="sysMeta" style="font-size:12px;color:#9aa1b2">جاري جلب بيانات الجهاز...</div>
       <div class="stat-grid">
         <div class="stat-box"><div class="stat-val" id="cpuVal">--%</div><div class="stat-lbl">المعالج CPU</div></div>
         <div class="stat-box"><div class="stat-val" id="ramVal">--</div><div class="stat-lbl">الذاكرة RAM</div></div>
         <div class="stat-box"><div class="stat-val" id="diskVal">--</div><div class="stat-lbl">قرص C: المتاح</div></div>
       </div>
-      <input id="procSearch" placeholder="بحث عن تطبيق أو عملية..." style="padding:7px 10px;font-size:12px" />
+      <input id="procSearch" placeholder="بحث عن تطبيق أو عملية..." style="padding:7px 10px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px" />
       <div id="procList" style="display:flex;flex-direction:column;gap:5px;max-height:240px;overflow-y:auto"></div>
     </div>
 
-    <!-- File Browser Drawer -->
     <div class="drawer" id="filesDrawer">
-      <h4><span>📁 مستعرض ملفات المضيف</span><button class="sm" onclick="closeDrawers()">✕</button></h4>
-      <div class="row">
-        <input id="dirPath" value="C:\\Users" style="flex:1;padding:7px 10px;font-size:12px" />
-        <button class="sm" onclick="listDir()">فتح</button>
-        <button class="sm" onclick="goUpDir()">⬆ أعلى</button>
+      <h4><span>📁 مستعرض ملفات المضيف</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <div style="display:flex;gap:6px">
+        <input id="dirPath" value="C:\\Users" style="flex:1;padding:7px 10px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px" />
+        <button class="sm-btn" onclick="listDir()">فتح</button>
+        <button class="sm-btn" onclick="goUpDir()">⬆ أعلى</button>
       </div>
       <div id="fileStatus" style="font-size:11px;color:#9aa1b2"></div>
       <div id="fileList" style="display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto"></div>
@@ -191,11 +237,16 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const defaultProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-const initialWs = (location.protocol === 'file:') ? (localStorage.getItem('dl_ws') || 'ws://192.168.1.10:9000') : (localStorage.getItem('dl_ws') || (defaultProto + location.host));
-$('wsUrl').value = initialWs;
+const CARD_COLORS = [
+  'linear-gradient(135deg,#0284c7,#0369a1)',
+  'linear-gradient(135deg,#059669,#047857)',
+  'linear-gradient(135deg,#d97706,#b45309)',
+  'linear-gradient(135deg,#7c3aed,#5b21b6)'
+];
 
 let ws = null, myId = null, peerId = null, pc = null, inputDc = null, controlDc = null;
+let activeWsUrl = localStorage.getItem('dl_ws') || (location.protocol === 'file:' ? '' : ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host));
+let discoveredPeers = new Map();
 let frameChunks = new Map(), frames = 0, lastFps = 0, lastPingMs = null;
 let whiteboardMode = false, wbPoints = [], isDrawingWb = false;
 let lastStats = null, fileTransfers = new Map();
@@ -203,167 +254,160 @@ let lang = localStorage.getItem('dl_lang') || 'ar';
 const canvas = $('screenCanvas'), ctx = canvas.getContext('2d');
 const drawCanvas = $('drawCanvas'), dctx = drawCanvas.getContext('2d');
 
-if (localStorage.getItem('dl_theme') === 'light') document.body.classList.add('light');
+if (localStorage.getItem('dl_theme') === 'dark') document.body.classList.add('dark');
+$('wsUrl').value = activeWsUrl;
 
 setInterval(() => {
   lastFps = frames; frames = 0;
   $('hudLbl').textContent = 'P2P | ' + lastFps + ' FPS | ' + (lastPingMs !== null ? (lastPingMs + ' ms') : '-- ms');
-  if (controlDc && controlDc.readyState === 'open') {
-    sendCtrl({ kind: 'ping', ts_ms: Date.now() });
-  }
+  if (controlDc && controlDc.readyState === 'open') sendCtrl({ kind: 'ping', ts_ms: Date.now() });
 }, 2000);
 
-function setStatus(msg, ok=false) {
-  $('statusTxt').textContent = msg;
-  $('srvDot').classList.toggle('ok', ok);
-}
-
-function closeDrawers() {
-  document.querySelectorAll('.drawer').forEach(d => d.classList.remove('open'));
-}
-function toggleDrawer(id) {
-  const el = $(id);
-  const was = el.classList.contains('open');
-  closeDrawers();
-  if (!was) el.classList.add('open');
-}
+function openSideMenu() { $('sideMenu').classList.add('open'); $('menuBackdrop').classList.add('open'); }
+function closeSideMenu() { $('sideMenu').classList.remove('open'); $('menuBackdrop').classList.remove('open'); }
+$('openMenuBtn').onclick = openSideMenu;
+$('closeMenuBtn').onclick = closeSideMenu;
+$('menuBackdrop').onclick = closeSideMenu;
 
 $('themeBtn').onclick = () => {
-  document.body.classList.toggle('light');
-  localStorage.setItem('dl_theme', document.body.classList.contains('light') ? 'light' : 'dark');
+  document.body.classList.toggle('dark');
+  localStorage.setItem('dl_theme', document.body.classList.contains('dark') ? 'dark' : 'light');
 };
 
 function applyLang() {
   const ar = lang === 'ar';
   document.documentElement.lang = lang;
   document.documentElement.dir = ar ? 'rtl' : 'ltr';
-  $('langBtn').textContent = ar ? 'EN' : 'AR';
-  $('tConnectTitle').textContent = ar ? 'اتصال سريع بجهاز بعيد' : 'Quick Remote Connect';
-  $('tWsLbl').textContent = ar ? 'عنوان خادم الإشارة (WebSocket)' : 'Signaling Server URL (WebSocket)';
-  $('tIdLbl').textContent = ar ? 'معرّف الجهاز البعيد (9 أرقام)' : 'Remote Device ID (9 digits)';
-  $('tPwLbl').textContent = ar ? 'كلمة مرور الوصول غير المراقب (اختياري)' : 'Unattended Password (optional)';
-  $('connectBtn').textContent = ar ? '⚡ اتصال بالجهاز' : '⚡ Connect';
-  $('reconnBtn').textContent = ar ? '↻ إعادة ربط' : '↻ Reconnect';
-  $('tAbTitle').textContent = ar ? 'دفتر العناوين والمفضلة' : 'Address Book & Favorites';
-  $('addAbBtn').textContent = ar ? '+ حفظ المعرف الحالي' : '+ Save Current ID';
+  $('tYourAddr').textContent = ar ? 'عنوانك' : 'Your Address';
+  $('tRemoteAddr').textContent = ar ? 'العنوان البعيد' : 'Remote Address';
+  $('tDevicesTitle').textContent = ar ? 'الأجهزة المكتشفة والمفضلة' : 'Discovered & Favorites';
+  $('scanBtn').textContent = ar ? '↻ بحث' : '↻ Scan';
+  $('langBtn').textContent = ar ? 'English' : 'العربية';
+  $('saveSrvBtn').textContent = ar ? 'حفظ وإعادة الاتصال' : 'Save & Reconnect';
 }
-$('langBtn').onclick = () => {
-  lang = lang === 'ar' ? 'en' : 'ar';
-  localStorage.setItem('dl_lang', lang);
-  applyLang();
-  renderAb();
-};
+$('langBtn').onclick = () => { lang = lang === 'ar' ? 'en' : 'ar'; localStorage.setItem('dl_lang', lang); applyLang(); renderDeviceGrid(); };
 applyLang();
 
-function loadAb() { try { return JSON.parse(localStorage.getItem('dl_ab') || '[]'); } catch { return []; } }
-function saveAb(list) { localStorage.setItem('dl_ab', JSON.stringify(list)); renderAb(); }
-function renderAb() {
-  const box = $('abList'); box.innerHTML = '';
-  const list = loadAb();
-  if (!list.length) {
-    box.innerHTML = '<div style="font-size:12px;color:var(--muted)">' + (lang==='ar'?'لا توجد أجهزة محفوظة.':'No saved devices.') + '</div>';
-    return;
-  }
-  list.forEach((item, idx) => {
-    const row = document.createElement('div');
-    row.className = 'ab-item';
-    row.innerHTML = '<div class="ab-info"><div class="ab-name">★ ' + item.alias + '</div><div class="ab-sub">' + item.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') + '</div></div>';
-    const cBtn = document.createElement('button');
-    cBtn.className = 'sm primary'; cBtn.style.flex = '0'; cBtn.textContent = lang==='ar'?'اتصال':'Connect';
-    cBtn.onclick = () => { $('targetId').value = item.id; $('connectBtn').click(); };
-    const dBtn = document.createElement('button');
-    dBtn.className = 'sm'; dBtn.textContent = '✕';
-    dBtn.onclick = () => { list.splice(idx, 1); saveAb(list); };
-    row.appendChild(cBtn); row.appendChild(dBtn);
-    box.appendChild(row);
-  });
+function setStatus(msg, ok=false, route='') {
+  $('statusTxt').textContent = msg;
+  $('hdrStatus').classList.toggle('ok', ok);
+  if (route) $('routeBadge').textContent = route;
 }
-renderAb();
 
-$('addAbBtn').onclick = () => {
-  const clean = $('targetId').value.replace(/\s+/g, '');
-  if (!/^\d{9}$/.test(clean)) return setStatus(lang==='ar'?'أدخل 9 أرقام أولاً':'Enter 9 digits first');
-  const alias = prompt(lang==='ar'?'اسم الجهاز:':'Device alias:', 'PC ' + clean.slice(0,3)) || clean;
-  const list = loadAb().filter(x => x.id !== clean);
-  list.unshift({ id: clean, alias });
-  saveAb(list.slice(0, 12));
+// Native LAN auto-discovery callbacks
+window.onNativePeerDiscovered = (id, name, ip) => {
+  discoveredPeers.set(id, { id, name: name || ('PC ' + id.slice(0,3)), ip, online: true });
+  renderDeviceGrid();
+  if (!ws || ws.readyState !== 1) {
+    connectWs('ws://' + ip + ':9000', 'LAN');
+  }
+};
+window.onNativeServerFound = (wsUrl, ip) => {
+  if (!ws || ws.readyState !== 1) {
+    connectWs(wsUrl, 'LAN (' + ip + ')');
+  }
 };
 
-async function sha256Hex(str) {
-  const input = 'desklink-unattended-v1:' + str;
-  const bytes = new TextEncoder().encode(input);
-  if (window.crypto && window.crypto.subtle) {
-    const buf = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
-  }
-  return sha256PureJs(bytes);
+function loadSaved() { try { return JSON.parse(localStorage.getItem('dl_ab') || '[]'); } catch { return []; } }
+function saveDevice(id, alias, ip) {
+  const list = loadSaved().filter(x => x.id !== id);
+  list.unshift({ id, alias: alias || ('PC ' + id.slice(0,3)), ip: ip || '' });
+  localStorage.setItem('dl_ab', JSON.stringify(list.slice(0, 12)));
+  renderDeviceGrid();
 }
 
-function sha256PureJs(msg) {
-  const K = [
-    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-  ];
-  const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
-  const bitLen = msg.length * 8;
-  const padLen = ((msg.length + 9 + 63) & ~63);
-  const b = new Uint8Array(padLen);
-  b.set(msg); b[msg.length] = 0x80;
-  const dv = new DataView(b.buffer);
-  dv.setUint32(padLen - 4, bitLen >>> 0, false);
-  dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
-  const w = new Uint32Array(64);
-  for (let i = 0; i < padLen; i += 64) {
-    for (let j = 0; j < 16; j++) w[j] = dv.getUint32(i + j * 4, false);
-    for (let j = 16; j < 64; j++) {
-      const s0 = ((w[j-15]>>>7)|(w[j-15]<<25)) ^ ((w[j-15]>>>18)|(w[j-15]<<14)) ^ (w[j-15]>>>3);
-      const s1 = ((w[j-2]>>>17)|(w[j-2]<<15)) ^ ((w[j-2]>>>19)|(w[j-2]<<13)) ^ (w[j-2]>>>10);
-      w[j] = (w[j-16] + s0 + w[j-7] + s1) >>> 0;
-    }
-    let [a,b0,c,d,e,f,g,h] = H;
-    for (let j = 0; j < 64; j++) {
-      const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
-      const ch = (e & f) ^ (~e & g);
-      const t1 = (h + S1 + ch + K[j] + w[j]) >>> 0;
-      const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
-      const maj = (a & b0) ^ (a & c) ^ (b0 & c);
-      const t2 = (S0 + maj) >>> 0;
-      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b0; b0 = a; a = (t1 + t2) >>> 0;
-    }
-    H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b0)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
-    H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
-  }
-  return H.map(x => x.toString(16).padStart(8,'0')).join('');
-}
+function renderDeviceGrid() {
+  const grid = $('deviceGrid'); grid.innerHTML = '';
+  const merged = new Map();
+  discoveredPeers.forEach((v, k) => merged.set(k, { ...v, fav: false }));
+  loadSaved().forEach(s => {
+    const ex = merged.get(s.id);
+    merged.set(s.id, { id: s.id, name: s.alias, ip: s.ip || (ex && ex.ip) || '', online: !!(ex && ex.online), fav: true });
+  });
 
-function connectWs() {
-  if (ws) try { ws.close(); } catch {}
+  if (!merged.size) {
+    grid.innerHTML = '<div style="grid-column:span 2;text-align:center;color:var(--muted);font-size:12px;padding:18px">'
+      + (lang==='ar' ? 'أدخل المعرّف المكون من 9 أرقام أعلاه أو شغّل DeskLink على نفس شبكة Wi-Fi ليظهر الجهاز تلقائياً.' : 'Enter a 9-digit ID above or run DeskLink on the same Wi-Fi to auto-discover.')
+      + '</div>';
+    return;
+  }
+
+  let idx = 0;
+  merged.forEach(dev => {
+    const card = document.createElement('div');
+    card.className = 'dev-card';
+    card.style.background = CARD_COLORS[idx % CARD_COLORS.length];
+    idx++;
+    card.innerHTML =
+      '<div class="dev-top"><span class="dev-dot ' + (dev.online ? 'on' : '') + '"></span><span class="dev-star">' + (dev.fav ? '★' : '☆') + '</span></div>'
+      + '<div class="dev-bot"><div><div class="dev-name">' + dev.name + '</div><div class="dev-id">' + dev.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') + '</div></div><button class="dev-more">⋮</button></div>';
+    card.onclick = (e) => {
+      if (e.target.classList.contains('dev-more')) {
+        const list = loadSaved().filter(x => x.id !== dev.id);
+        if (dev.fav) localStorage.setItem('dl_ab', JSON.stringify(list));
+        else saveDevice(dev.id, dev.name, dev.ip);
+        renderDeviceGrid();
+        return;
+      }
+      $('targetId').value = dev.id;
+      if (dev.ip && (!ws || ws.readyState !== 1 || !activeWsUrl.includes(dev.ip))) {
+        connectWs('ws://' + dev.ip + ':9000', 'LAN', () => initiateConnect(dev.id));
+      } else {
+        initiateConnect(dev.id);
+      }
+    };
+    grid.appendChild(card);
+  });
+}
+renderDeviceGrid();
+
+$('copyIdPill').onclick = () => {
+  if (!myId) return;
+  navigator.clipboard?.writeText(myId).catch(()=>{});
+  setStatus(lang==='ar'?'تم نسخ المعرّف':'ID copied', ws?.readyState===1);
+};
+$('scanBtn').onclick = () => {
+  setStatus(lang==='ar'?'جاري البحث في الشبكة المحلية...':'Scanning LAN...', ws?.readyState===1);
+  if (window.DeskLinkNative) window.DeskLinkNative.scanLan();
+};
+$('saveSrvBtn').onclick = () => {
   let url = $('wsUrl').value.trim();
   if (url.startsWith('http://')) url = 'ws://' + url.slice(7);
   if (url.startsWith('https://')) url = 'wss://' + url.slice(8);
   localStorage.setItem('dl_ws', url);
-  setStatus(lang==='ar'?'جاري الاتصال بالخادم...':'Connecting to server...');
-  ws = new WebSocket(url);
+  activeWsUrl = url;
+  closeSideMenu();
+  if (url) connectWs(url, 'External');
+};
+
+function connectWs(url, routeLabel='Auto', onReady=null) {
+  if (!url) return;
+  if (ws) try { ws.close(); } catch {}
+  activeWsUrl = url;
+  setStatus(lang==='ar'?'جاري الاتصال...':'Connecting...', false, routeLabel);
+  try { ws = new WebSocket(url); } catch { return; }
   ws.onopen = () => ws.send(JSON.stringify({ type:'register', preferred_id:null, device_name:'DeskLink-Android' }));
-  ws.onclose = () => { myId = null; $('myIdLbl').textContent = 'Offline'; setStatus(lang==='ar'?'انقطع الاتصال بالخادم':'Disconnected'); };
-  ws.onerror = () => setStatus(lang==='ar'?'تعذر الاتصال بالخادم':'Connection error');
+  ws.onclose = () => { myId = null; $('myIdLbl').textContent = '--- --- ---'; setStatus(lang==='ar'?'غير متصل — بانتظار الشبكة':'Disconnected', false); };
+  ws.onerror = () => setStatus(lang==='ar'?'تعذر الوصول للخادم':'Server unreachable', false);
   ws.onmessage = async ev => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'registered') {
       myId = msg.id;
       $('myIdLbl').textContent = msg.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
-      setStatus(lang==='ar'?'جاهز للاتصال':'Ready', true);
+      setStatus(lang==='ar'?'متصل وجاهز':'Online & Ready', true, routeLabel);
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type:'discover_peers' }));
+      if (onReady) onReady();
+    } else if (msg.type === 'peer_list') {
+      (msg.peers || []).forEach(p => {
+        if (p.id !== myId) discoveredPeers.set(p.id, { id: p.id, name: p.name || p.id, ip: p.lan_ip || '', online: true });
+      });
+      renderDeviceGrid();
     } else if (msg.type === 'connect_accept') {
       peerId = msg.from;
+      saveDevice(msg.from, null, '');
       await startWebRtc(msg.from);
     } else if (msg.type === 'connect_reject') {
-      setStatus((lang==='ar'?'تم رفض الطلب: ':'Rejected: ') + (msg.reason || ''));
+      setStatus((lang==='ar'?'تم الرفض: ':'Rejected: ') + (msg.reason || ''), true);
     } else if (msg.type === 'webrtc_answer' && pc) {
       await pc.setRemoteDescription({ type:'answer', sdp: msg.sdp });
     } else if (msg.type === 'ice_candidate' && pc) {
@@ -371,19 +415,49 @@ function connectWs() {
     } else if (msg.type === 'disconnect') {
       endSession();
     } else if (msg.type === 'error') {
-      setStatus('Error: ' + msg.message);
+      setStatus(msg.message, false);
     }
   };
 }
+
+async function sha256Hex(str) {
+  const bytes = new TextEncoder().encode('desklink-unattended-v1:' + str);
+  if (window.crypto && window.crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+  }
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const bitLen=bytes.length*8, padLen=((bytes.length+9+63)&~63), b=new Uint8Array(padLen);
+  b.set(bytes); b[bytes.length]=0x80; const dv=new DataView(b.buffer);
+  dv.setUint32(padLen-4,bitLen>>>0,false); dv.setUint32(padLen-8,Math.floor(bitLen/0x100000000),false);
+  const w=new Uint32Array(64);
+  for(let i=0;i<padLen;i+=64){
+    for(let j=0;j<16;j++) w[j]=dv.getUint32(i+j*4,false);
+    for(let j=16;j<64;j++){const s0=((w[j-15]>>>7)|(w[j-15]<<25))^((w[j-15]>>>18)|(w[j-15]<<14))^(w[j-15]>>>3);const s1=((w[j-2]>>>17)|(w[j-2]<<15))^((w[j-2]>>>19)|(w[j-2]<<13))^(w[j-2]>>>10);w[j]=(w[j-16]+s0+w[j-7]+s1)>>>0;}
+    let [a,b0,c,d,e,f,g,h]=H;
+    for(let j=0;j<64;j++){const S1=((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7)),ch=(e&f)^(~e&g),t1=(h+S1+ch+K[j]+w[j])>>>0,S0=((a>>>2)|(a<<30))^((a>>>13)|(a<<19))^((a>>>22)|(a<<10)),maj=(a&b0)^(a&c)^(b0&c),t2=(S0+maj)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b0;b0=a;a=(t1+t2)>>>0;}
+    H[0]=(H[0]+a)>>>0;H[1]=(H[1]+b0)>>>0;H[2]=(H[2]+c)>>>0;H[3]=(H[3]+d)>>>0;H[4]=(H[4]+e)>>>0;H[5]=(H[5]+f)>>>0;H[6]=(H[6]+g)>>>0;H[7]=(H[7]+h)>>>0;
+  }
+  return H.map(x=>x.toString(16).padStart(8,'0')).join('');
+}
+
+async function initiateConnect(overrideId=null) {
+  const clean = (overrideId || $('targetId').value).replace(/\s+/g, '');
+  if (!/^\d{9}$/.test(clean)) return setStatus(lang==='ar'?'أدخل معرّفاً من 9 أرقام':'Enter a 9-digit ID');
+  if (!myId || ws?.readyState !== 1) return setStatus(lang==='ar'?'بانتظار الاتصال بالخادم (تحقق من Wi-Fi أو الإعدادات ☰)':'Waiting for server (check Wi-Fi or ☰ Settings)');
+  const pw = $('pwInput').value.trim();
+  const password_hash = pw ? await sha256Hex(pw) : null;
+  setStatus(lang==='ar'?'جاري إرسال طلب الاتصال...':'Requesting connection...', true);
+  ws.send(JSON.stringify({ type:'connect_request', from:myId, to:clean, caller_name:'Mobile', password_hash }));
+}
+$('connectBtn').onclick = () => initiateConnect();
 
 async function startWebRtc(target) {
   pc = new RTCPeerConnection({ iceServers: [{ urls:'stun:stun.l.google.com:19302' }] });
   pc.onicecandidate = e => {
     if (e.candidate && ws?.readyState === 1) {
-      ws.send(JSON.stringify({
-        type:'ice_candidate', from:myId, to:target,
-        candidate:e.candidate.candidate, sdp_mid:e.candidate.sdpMid, sdp_m_line_index:e.candidate.sdpMLineIndex
-      }));
+      ws.send(JSON.stringify({ type:'ice_candidate', from:myId, to:target, candidate:e.candidate.candidate, sdp_mid:e.candidate.sdpMid, sdp_m_line_index:e.candidate.sdpMLineIndex }));
     }
   };
   const videoDc = pc.createDataChannel('video', { ordered:false, maxRetransmits:0 });
@@ -393,7 +467,6 @@ async function startWebRtc(target) {
   controlDc.onmessage = ev => handleControlMsg(ev.data);
   pc.createDataChannel('audio', { ordered:false, maxRetransmits:0 });
   inputDc = pc.createDataChannel('input', { ordered:true });
-
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
   ws.send(JSON.stringify({ type:'webrtc_offer', from:myId, to:target, sdp:offer.sdp }));
@@ -402,90 +475,48 @@ async function startWebRtc(target) {
 
 function handleControlMsg(raw) {
   let msg; try { msg = JSON.parse(raw); } catch { return; }
-  if (msg.kind === 'pong') {
-    lastPingMs = Math.max(0, Date.now() - msg.ts_ms);
-  } else if (msg.kind === 'system_stats_response') {
-    lastStats = msg.stats;
-    renderStats();
-  } else if (msg.kind === 'kill_process_response') {
-    alert(msg.message);
-    if (msg.ok) refreshStats();
-  } else if (msg.kind === 'list_dir_response') {
-    if (msg.error) { $('fileStatus').textContent = msg.error; return; }
-    $('dirPath').value = msg.path;
-    renderFiles(msg.entries || []);
-  } else if (msg.kind === 'file_chunk') {
+  if (msg.kind === 'pong') lastPingMs = Math.max(0, Date.now() - msg.ts_ms);
+  else if (msg.kind === 'system_stats_response') { lastStats = msg.stats; renderStats(); }
+  else if (msg.kind === 'kill_process_response') { alert(msg.message); if (msg.ok) refreshStats(); }
+  else if (msg.kind === 'list_dir_response') { if (msg.error) { $('fileStatus').textContent = msg.error; return; } $('dirPath').value = msg.path; renderFiles(msg.entries || []); }
+  else if (msg.kind === 'file_chunk') {
     let t = fileTransfers.get(msg.transfer_id);
     if (!t) { t = { name: msg.file_name, chunks: [], got: 0, total: msg.total_size }; fileTransfers.set(msg.transfer_id, t); }
-    t.chunks.push(new Uint8Array(msg.data));
-    t.got += msg.data.length;
+    t.chunks.push(new Uint8Array(msg.data)); t.got += msg.data.length;
     $('fileStatus').textContent = msg.file_name + ': ' + Math.round((t.got / Math.max(1, t.total)) * 100) + '%';
   } else if (msg.kind === 'file_transfer_complete') {
     const t = fileTransfers.get(msg.transfer_id);
     if (t) {
-      const blob = new Blob(t.chunks);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = t.name;
-      a.click();
-      fileTransfers.delete(msg.transfer_id);
-      $('fileStatus').textContent = 'تم تنزيل: ' + t.name;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(t.chunks)); a.download = t.name; a.click();
+      fileTransfers.delete(msg.transfer_id); $('fileStatus').textContent = 'تم تنزيل: ' + t.name;
     }
-  } else if (msg.kind === 'whiteboard_clear') {
-    dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-  }
+  } else if (msg.kind === 'whiteboard_clear') dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
 }
 
 function handleVideoChunk(dv, u8) {
   if (dv.byteLength < 12) return;
-  const fid = dv.getUint32(0, true);
-  const idx = dv.getUint16(4, true);
-  const total = dv.getUint16(6, true);
-  const payload = u8.slice(12);
+  const fid = dv.getUint32(0, true), idx = dv.getUint16(4, true), total = dv.getUint16(6, true), payload = u8.slice(12);
   let entry = frameChunks.get(fid);
   if (!entry) { entry = { total, parts: new Array(total), got: 0 }; frameChunks.set(fid, entry); }
   if (!entry.parts[idx]) { entry.parts[idx] = payload; entry.got++; }
   if (entry.got === entry.total) {
-    frameChunks.delete(fid);
-    if (frameChunks.size > 4) frameChunks.clear();
-    const blob = new Blob(entry.parts, { type:'image/jpeg' });
-    createImageBitmap(blob).then(bmp => {
+    frameChunks.delete(fid); if (frameChunks.size > 4) frameChunks.clear();
+    createImageBitmap(new Blob(entry.parts, { type:'image/jpeg' })).then(bmp => {
       if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-        canvas.width = bmp.width; canvas.height = bmp.height;
-        drawCanvas.width = bmp.width; drawCanvas.height = bmp.height;
+        canvas.width = bmp.width; canvas.height = bmp.height; drawCanvas.width = bmp.width; drawCanvas.height = bmp.height;
       }
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-      frames++;
-      syncDrawOverlaySize();
+      ctx.drawImage(bmp, 0, 0); bmp.close(); frames++;
+      const r = canvas.getBoundingClientRect(); drawCanvas.style.width = r.width + 'px'; drawCanvas.style.height = r.height + 'px';
     }).catch(()=>{});
   }
 }
 
-function syncDrawOverlaySize() {
-  const r = canvas.getBoundingClientRect();
-  drawCanvas.style.width = r.width + 'px';
-  drawCanvas.style.height = r.height + 'px';
-}
-
-function sendCtrl(obj) {
-  if (controlDc && controlDc.readyState === 'open') {
-    controlDc.send(JSON.stringify(obj));
-  }
-}
-function sendInput(ev) {
-  const dc = (inputDc && inputDc.readyState === 'open') ? inputDc : controlDc;
-  if (dc && dc.readyState === 'open') dc.send(JSON.stringify({ kind:'input', ...ev }));
-}
-function tapKey(key, modifiers) {
-  sendInput({ event:'key_down', key, modifiers });
-  sendInput({ event:'key_up', key, modifiers });
-}
-function comboKey(key, modifiers) {
-  const m = { ctrl:false, alt:false, shift:false, meta:false, ...modifiers };
-  tapKey(key, m);
-}
-
+function closeDrawers() { document.querySelectorAll('.drawer').forEach(d => d.classList.remove('open')); }
+function toggleDrawer(id) { const el = $(id), was = el.classList.contains('open'); closeDrawers(); if (!was) el.classList.add('open'); }
+function sendCtrl(obj) { if (controlDc && controlDc.readyState === 'open') controlDc.send(JSON.stringify(obj)); }
+function sendInput(ev) { const dc = (inputDc && inputDc.readyState === 'open') ? inputDc : controlDc; if (dc && dc.readyState === 'open') dc.send(JSON.stringify({ kind:'input', ...ev })); }
+function tapKey(key, modifiers) { sendInput({ event:'key_down', key, modifiers }); sendInput({ event:'key_up', key, modifiers }); }
+function comboKey(key, modifiers) { tapKey(key, { ctrl:false, alt:false, shift:false, meta:false, ...modifiers }); }
 function refreshStats() { sendCtrl({ kind:'get_system_stats_request' }); }
 function renderStats() {
   if (!lastStats) return;
@@ -493,158 +524,69 @@ function renderStats() {
   $('cpuVal').textContent = lastStats.cpu_usage_percent.toFixed(0) + '%';
   $('ramVal').textContent = Math.round(lastStats.ram_used_mb/1024) + '/' + Math.round(lastStats.ram_total_mb/1024) + ' GB';
   $('diskVal').textContent = lastStats.disk_c_free_gb != null ? (lastStats.disk_c_free_gb.toFixed(0) + ' GB') : '--';
-  const q = $('procSearch').value.trim().toLowerCase();
-  const box = $('procList'); box.innerHTML = '';
+  const q = $('procSearch').value.trim().toLowerCase(), box = $('procList'); box.innerHTML = '';
   (lastStats.processes || []).filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 35).forEach(p => {
-    const row = document.createElement('div');
-    row.className = 'list-row';
+    const row = document.createElement('div'); row.className = 'list-row';
     row.innerHTML = '<span class="proc-name">' + p.name + ' (' + p.memory_mb + ' MB)</span>';
-    const k = document.createElement('button');
-    k.className = 'sm danger'; k.textContent = 'إنهاء';
+    const k = document.createElement('button'); k.className = 'sm-btn danger'; k.textContent = 'إنهاء';
     k.onclick = () => sendCtrl({ kind:'kill_process_request', pid: p.pid });
     row.appendChild(k); box.appendChild(row);
   });
 }
 $('procSearch').oninput = renderStats;
-
-function listDir(p) {
-  const path = p !== undefined ? p : $('dirPath').value.trim();
-  $('fileStatus').textContent = 'جاري التحميل...';
-  sendCtrl({ kind:'list_dir_request', path });
-}
-function goUpDir() {
-  const cur = $('dirPath').value.replace(/[\\/]+$/, '');
-  const idx = Math.max(cur.lastIndexOf('\\'), cur.lastIndexOf('/'));
-  if (idx > 2) listDir(cur.slice(0, idx));
-}
+function listDir(p) { const path = p !== undefined ? p : $('dirPath').value.trim(); $('fileStatus').textContent = 'جاري التحميل...'; sendCtrl({ kind:'list_dir_request', path }); }
+function goUpDir() { const cur = $('dirPath').value.replace(/[\\/]+$/, ''), idx = Math.max(cur.lastIndexOf('\\'), cur.lastIndexOf('/')); if (idx > 2) listDir(cur.slice(0, idx)); }
 function renderFiles(entries) {
-  const box = $('fileList'); box.innerHTML = '';
-  $('fileStatus').textContent = entries.length + ' عنصر';
+  const box = $('fileList'); box.innerHTML = ''; $('fileStatus').textContent = entries.length + ' عنصر';
   const cur = $('dirPath').value.replace(/[\\/]+$/, '');
   entries.forEach(e => {
-    const row = document.createElement('div');
-    row.className = 'list-row';
+    const row = document.createElement('div'); row.className = 'list-row';
     row.innerHTML = '<span class="proc-name">' + (e.is_dir ? '📁 ' : '📄 ') + e.name + '</span>';
-    const b = document.createElement('button');
-    b.className = 'sm';
-    const full = cur + '\\' + e.name;
-    if (e.is_dir) {
-      b.textContent = 'فتح'; b.onclick = () => listDir(full);
-    } else {
-      b.textContent = 'تنزيل'; b.onclick = () => sendCtrl({ kind:'download_file_request', path: full });
-    }
+    const b = document.createElement('button'); b.className = 'sm-btn'; const full = cur + '\\' + e.name;
+    if (e.is_dir) { b.textContent = 'فتح'; b.onclick = () => listDir(full); }
+    else { b.textContent = 'تنزيل'; b.onclick = () => sendCtrl({ kind:'download_file_request', path: full }); }
     row.appendChild(b); box.appendChild(row);
   });
 }
-
-function wbClear() {
-  dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-  sendCtrl({ kind:'whiteboard_clear' });
-}
-
-function endSession() {
-  if (pc) { pc.close(); pc = null; }
-  $('viewerWrap').style.display = 'none';
-  closeDrawers();
-  peerId = null;
-}
-
-function normPos(clientX, clientY) {
-  const r = canvas.getBoundingClientRect();
-  return {
-    x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)),
-    y: Math.min(1, Math.max(0, (clientY - r.top) / r.height))
-  };
-}
+function wbClear() { dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); sendCtrl({ kind:'whiteboard_clear' }); }
+function endSession() { if (pc) { pc.close(); pc = null; } $('viewerWrap').style.display = 'none'; closeDrawers(); peerId = null; }
+function normPos(clientX, clientY) { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (clientY - r.top) / r.height)) }; }
 
 let touching = false;
 canvas.addEventListener('pointerdown', e => {
   const p = normPos(e.clientX, e.clientY);
-  if (whiteboardMode) {
-    isDrawingWb = true;
-    wbPoints = [[p.x, p.y]];
-    dctx.strokeStyle = '#ef443b';
-    dctx.lineWidth = 4;
-    dctx.beginPath();
-    dctx.moveTo(p.x * drawCanvas.width, p.y * drawCanvas.height);
-    return;
-  }
-  touching = true;
-  sendInput({ event:'mouse_move', x:p.x, y:p.y });
-  sendInput({ event:'mouse_down', button:'left', x:p.x, y:p.y });
+  if (whiteboardMode) { isDrawingWb = true; wbPoints = [[p.x, p.y]]; dctx.strokeStyle = '#ef443b'; dctx.lineWidth = 4; dctx.beginPath(); dctx.moveTo(p.x * drawCanvas.width, p.y * drawCanvas.height); return; }
+  touching = true; sendInput({ event:'mouse_move', x:p.x, y:p.y }); sendInput({ event:'mouse_down', button:'left', x:p.x, y:p.y });
 });
 canvas.addEventListener('pointermove', e => {
   const p = normPos(e.clientX, e.clientY);
-  if (whiteboardMode && isDrawingWb) {
-    wbPoints.push([p.x, p.y]);
-    dctx.lineTo(p.x * drawCanvas.width, p.y * drawCanvas.height);
-    dctx.stroke();
-    return;
-  }
-  if (!touching) return;
-  sendInput({ event:'mouse_move', x:p.x, y:p.y });
+  if (whiteboardMode && isDrawingWb) { wbPoints.push([p.x, p.y]); dctx.lineTo(p.x * drawCanvas.width, p.y * drawCanvas.height); dctx.stroke(); return; }
+  if (!touching) return; sendInput({ event:'mouse_move', x:p.x, y:p.y });
 });
 canvas.addEventListener('pointerup', e => {
   const p = normPos(e.clientX, e.clientY);
-  if (whiteboardMode && isDrawingWb) {
-    isDrawingWb = false;
-    if (wbPoints.length > 1) sendCtrl({ kind:'whiteboard_stroke', points: wbPoints, color: [239, 68, 59] });
-    wbPoints = [];
-    return;
-  }
-  if (!touching) return;
-  touching = false;
-  sendInput({ event:'mouse_up', button:'left', x:p.x, y:p.y });
+  if (whiteboardMode && isDrawingWb) { isDrawingWb = false; if (wbPoints.length > 1) sendCtrl({ kind:'whiteboard_stroke', points: wbPoints, color: [239, 68, 59] }); wbPoints = []; return; }
+  if (!touching) return; touching = false; sendInput({ event:'mouse_up', button:'left', x:p.x, y:p.y });
 });
 
-$('connectBtn').onclick = async () => {
-  if (!myId || ws?.readyState !== 1) return setStatus(lang==='ar'?'الخادم غير متصل':'Server not connected');
-  const clean = $('targetId').value.replace(/\s+/g, '');
-  if (!/^\d{9}$/.test(clean)) return setStatus(lang==='ar'?'أدخل 9 أرقام صحيحة':'Enter 9 valid digits');
-  const pw = $('pwInput').value.trim();
-  const password_hash = pw ? await sha256Hex(pw) : null;
-  setStatus(lang==='ar'?'جاري إرسال طلب الاتصال...':'Sending connection request...');
-  ws.send(JSON.stringify({ type:'connect_request', from:myId, to:clean, caller_name:'Mobile', password_hash }));
-};
-$('reconnBtn').onclick = connectWs;
-$('discBtn').onclick = () => {
-  if (ws?.readyState === 1 && peerId) ws.send(JSON.stringify({ type:'disconnect', from:myId, to:peerId, reason:'mobile_closed' }));
-  endSession();
-};
+$('discBtn').onclick = () => { if (ws?.readyState === 1 && peerId) ws.send(JSON.stringify({ type:'disconnect', from:myId, to:peerId, reason:'mobile_closed' })); endSession(); };
 $('menuCtrlBtn').onclick = () => toggleDrawer('ctrlDrawer');
 $('menuDispBtn').onclick = () => toggleDrawer('dispDrawer');
 $('menuSysBtn').onclick = () => { toggleDrawer('sysDrawer'); refreshStats(); };
 $('menuFilesBtn').onclick = () => { toggleDrawer('filesDrawer'); listDir(); };
 $('wbBtn').onclick = () => { whiteboardMode = !whiteboardMode; $('wbBtn').classList.toggle('active', whiteboardMode); };
-$('shotBtn').onclick = () => {
-  const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
-  a.download = 'desklink-shot-' + Date.now() + '.png';
-  a.click();
-};
+$('shotBtn').onclick = () => { const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'desklink-shot-' + Date.now() + '.png'; a.click(); };
 $('rightClickBtn').onclick = () => { sendInput({ event:'mouse_down', button:'right', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'right', x:0.5, y:0.5 }); };
-$('dblClickBtn').onclick = () => {
-  sendInput({ event:'mouse_down', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'left', x:0.5, y:0.5 });
-  sendInput({ event:'mouse_down', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'left', x:0.5, y:0.5 });
-};
+$('dblClickBtn').onclick = () => { sendInput({ event:'mouse_down', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_down', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'left', x:0.5, y:0.5 }); };
 $('scrollUpBtn').onclick = () => sendInput({ event:'scroll', delta_x:0, delta_y:3 });
 $('scrollDnBtn').onclick = () => sendInput({ event:'scroll', delta_x:0, delta_y:-3 });
 $('fitBtn').onclick = () => { canvas.style.objectFit = canvas.style.objectFit === 'fill' ? 'contain' : 'fill'; };
 $('kbBtn').onclick = () => $('kbInput').focus();
-$('kbInput').addEventListener('input', e => {
-  const v = e.target.value;
-  if (!v) return;
-  for (const ch of v) tapKey(ch, { ctrl:false, alt:false, shift:false, meta:false });
-  e.target.value = '';
-});
-$('kbInput').addEventListener('keydown', e => {
-  if (['Backspace','Enter','Tab','Escape'].includes(e.key)) tapKey(e.key, { ctrl:false, alt:false, shift:false, meta:false });
-});
-$('fsBtn').onclick = () => {
-  if (!document.fullscreenElement) $('viewerWrap').requestFullscreen?.().catch(()=>{});
-  else document.exitFullscreen?.();
-};
-connectWs();
+$('kbInput').addEventListener('input', e => { const v = e.target.value; if (!v) return; for (const ch of v) tapKey(ch, { ctrl:false, alt:false, shift:false, meta:false }); e.target.value = ''; });
+$('kbInput').addEventListener('keydown', e => { if (['Backspace','Enter','Tab','Escape'].includes(e.key)) tapKey(e.key, { ctrl:false, alt:false, shift:false, meta:false }); });
+$('fsBtn').onclick = () => { if (!document.fullscreenElement) $('viewerWrap').requestFullscreen?.().catch(()=>{}); else document.exitFullscreen?.(); };
+
+if (activeWsUrl) connectWs(activeWsUrl, 'Auto');
 </script>
 </body>
 </html>
