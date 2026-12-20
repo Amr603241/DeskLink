@@ -7,20 +7,49 @@ mod arabic;
 mod license;
 
 use arabic::ar;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}, Engine as _};
 use eframe::egui;
 use license::{LicensePayload, LicenseTier};
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 
-/// Ed25519 PKCS#8 private keypair (kept ONLY in `keygen`, never in `client.exe`).
-const VENDOR_PKCS8: &[u8] = &[
-    48, 81, 2, 1, 1, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32, 166, 241, 21, 199,
-    229, 115, 206, 226, 33, 137, 215, 22, 41, 136, 31, 12, 6, 125, 250, 243, 40,
-    239, 66, 5, 123, 99, 168, 47, 173, 248, 161, 29, 129, 33, 0, 129, 250, 241,
-    37, 90, 109, 23, 45, 60, 30, 151, 16, 75, 25, 138, 24, 214, 58, 44, 105, 129,
-    248, 26, 82, 123, 232, 24, 191, 103, 86, 94, 133,
-];
+/// Loads the Ed25519 PKCS#8 private key from `DESKLINK_VENDOR_PKCS8` (Base64)
+/// or from a local `vendor_key.pem` file (ignored by `.gitignore`).
+fn load_vendor_pkcs8() -> Result<Vec<u8>, String> {
+    if let Ok(b64) = std::env::var("DESKLINK_VENDOR_PKCS8") {
+        let trimmed = b64.trim();
+        if !trimmed.is_empty() {
+            return STANDARD
+                .decode(trimmed)
+                .or_else(|_| URL_SAFE_NO_PAD.decode(trimmed))
+                .map_err(|_| "DESKLINK_VENDOR_PKCS8 غير صالح (Base64)".to_string());
+        }
+    }
+
+    let candidates = [
+        std::path::PathBuf::from("vendor_key.pem"),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("vendor_key.pem")))
+            .unwrap_or_else(|| std::path::PathBuf::from("vendor_key.pem")),
+    ];
+    for path in candidates {
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            let b64: String = raw
+                .lines()
+                .filter(|l| !l.trim().starts_with("-----") && !l.trim().is_empty())
+                .collect();
+            if !b64.is_empty() {
+                return STANDARD
+                    .decode(b64.trim())
+                    .or_else(|_| URL_SAFE_NO_PAD.decode(b64.trim()))
+                    .map_err(|_| format!("محتوى {} غير صالح (Base64)", path.display()));
+            }
+        }
+    }
+
+    Err("لم يتم العثور على المفتاح الخاص: ضع DESKLINK_VENDOR_PKCS8 أو ملف vendor_key.pem".into())
+}
 
 fn sign_license_key(pkcs8: &[u8], payload: &LicensePayload) -> Result<String, String> {
     let kp = Ed25519KeyPair::from_pkcs8(pkcs8)
@@ -38,7 +67,7 @@ fn generate_new_keypair() {
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("keygen");
     let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse");
     println!("PUBLIC={:?}", kp.public_key().as_ref());
-    println!("PKCS8={:?}", pkcs8.as_ref());
+    println!("DESKLINK_VENDOR_PKCS8={}", STANDARD.encode(pkcs8.as_ref()));
 }
 
 fn default_license_id() -> String {
@@ -215,7 +244,7 @@ impl eframe::App for KeygenApp {
                             Some(hw.to_uppercase())
                         },
                     };
-                    match sign_license_key(VENDOR_PKCS8, &payload) {
+                    match load_vendor_pkcs8().and_then(|pkcs8| sign_license_key(&pkcs8, &payload)) {
                         Ok(key) => {
                             self.generated_key = key;
                             self.feedback =
@@ -359,7 +388,7 @@ fn main() {
         hardware_id,
     };
 
-    match sign_license_key(VENDOR_PKCS8, &payload) {
+    match load_vendor_pkcs8().and_then(|pkcs8| sign_license_key(&pkcs8, &payload)) {
         Ok(key) => println!("{key}"),
         Err(e) => {
             eprintln!("Error: {e}");

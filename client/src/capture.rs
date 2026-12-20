@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 /// A single JPEG-compressed screen frame ready to send to the viewer.
@@ -33,9 +32,9 @@ pub fn decode_quality_flag(v: u8) -> StreamQuality {
 }
 
 /// Spawns a dedicated OS thread for `scrap::Capturer` (which is `!Send` on some platforms)
-/// and emits JPEG-encoded frames with adaptive FPS & quality until `stop_flag` is set.
+/// and emits JPEG-encoded frames via a latest-frame-only `watch` channel until `stop_flag` is set.
 pub fn spawn_capture_thread(
-    frame_tx: mpsc::Sender<CapturedFrame>,
+    frame_tx: tokio::sync::watch::Sender<Option<CapturedFrame>>,
     stop_flag: Arc<AtomicBool>,
     monitor_index: Arc<AtomicUsize>,
     quality_flag: Arc<AtomicU8>,
@@ -63,29 +62,46 @@ pub fn spawn_capture_thread(
                 }
             }
 
-            let (target_fps, jpeg_quality) =
-                decode_quality_flag(quality_flag.load(Ordering::Relaxed)).params();
+            let quality_mode = decode_quality_flag(quality_flag.load(Ordering::Relaxed));
+            let (target_fps, jpeg_quality) = quality_mode.params();
+            let max_w: u32 = match quality_mode {
+                StreamQuality::Fast => 1024,
+                StreamQuality::Balanced => 1280,
+                StreamQuality::HighQuality => 1600,
+            };
             let frame_interval = Duration::from_secs_f64(1.0 / target_fps.max(1) as f64);
             let tick_start = Instant::now();
 
             match capturer.frame() {
                 Ok(frame) => {
                     let stride = frame.len() / height as usize;
-                    rgb_buf.clear();
-                    for y in 0..height as usize {
-                        let row_start = y * stride;
+                    let (out_w, out_h) = if width > max_w {
+                        let scale_h = ((height as u64 * max_w as u64) / width as u64).max(1) as u32;
+                        (max_w, scale_h)
+                    } else {
+                        (width, height)
+                    };
+
+                    rgb_buf.resize((out_w * out_h * 3) as usize, 0);
+                    for oy in 0..out_h as usize {
+                        let sy = (oy * height as usize) / out_h as usize;
+                        let row_start = sy * stride;
                         let row = &frame[row_start..row_start + (width as usize * 4)];
-                        for px in row.chunks_exact(4) {
-                            rgb_buf.push(px[2]); // R
-                            rgb_buf.push(px[1]); // G
-                            rgb_buf.push(px[0]); // B
+                        let dst_row = &mut rgb_buf[oy * out_w as usize * 3..(oy + 1) * out_w as usize * 3];
+                        for ox in 0..out_w as usize {
+                            let sx = (ox * width as usize) / out_w as usize;
+                            let si = sx * 4;
+                            let di = ox * 3;
+                            dst_row[di] = row[si + 2];     // R
+                            dst_row[di + 1] = row[si + 1]; // G
+                            dst_row[di + 2] = row[si];     // B
                         }
                     }
 
                     jpeg_buf.clear();
                     let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_buf, jpeg_quality);
                     if let Err(err) =
-                        encoder.encode(&rgb_buf, width, height, ExtendedColorType::Rgb8)
+                        encoder.encode(&rgb_buf, out_w, out_h, ExtendedColorType::Rgb8)
                     {
                         warn!(%err, "JPEG encoding failed");
                         continue;
@@ -95,12 +111,8 @@ pub fn spawn_capture_thread(
                         jpeg_bytes: jpeg_buf.clone(),
                     };
 
-                    match frame_tx.try_send(captured) {
-                        Ok(()) => {}
-                        Err(mpsc::error::TrySendError::Full(_)) => {
-                            debug!("Dropping captured frame due to backpressure");
-                        }
-                        Err(mpsc::error::TrySendError::Closed(_)) => break,
+                    if frame_tx.send(Some(captured)).is_err() {
+                        break;
                     }
                 }
                 Err(err) if err.kind() == ErrorKind::WouldBlock => {

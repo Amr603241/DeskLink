@@ -1,25 +1,55 @@
 use arabic_reshaper::arabic_reshape;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use unicode_bidi::{BidiInfo, Level};
 
-/// Reshapes Arabic characters into connected contextual glyphs and applies
-/// Unicode Bidirectional visual reordering (RTL base level) for `egui` rendering.
+thread_local! {
+    static AR_CACHE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::with_capacity(256));
+}
+
+/// Reshapes logical Arabic characters into connected contextual glyphs and applies
+/// Unicode Bidirectional visual reordering (RTL base level) line-by-line for `egui`.
 ///
-/// Pure ASCII / numeric strings (such as device IDs or URLs) are returned unchanged.
+/// - Pure ASCII / numeric strings (such as device IDs or URLs) are returned unchanged.
+/// - Already-shaped strings (containing Presentation Forms without logical Arabic)
+///   are returned unchanged so calling `ar()` twice is idempotent.
+/// - Results are cached per-thread to avoid per-frame allocations.
 pub fn ar(text: &str) -> String {
-    if !text.chars().any(is_arabic_char) {
+    if !text.chars().any(is_logical_arabic_char) {
         return text.to_string();
     }
 
-    let reshaped = arabic_reshape(text);
-    let bidi = BidiInfo::new(&reshaped, Some(Level::rtl()));
-    let mut out = String::with_capacity(reshaped.len());
+    AR_CACHE.with(|cache| {
+        if let Some(cached) = cache.borrow().get(text) {
+            return cached.clone();
+        }
 
-    for (idx, para) in bidi.paragraphs.iter().enumerate() {
+        let out = shape_and_reorder_multiline(text);
+        let mut map = cache.borrow_mut();
+        if map.len() >= 512 {
+            map.clear();
+        }
+        map.insert(text.to_string(), out.clone());
+        out
+    })
+}
+
+fn shape_and_reorder_multiline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for (idx, line) in text.split('\n').enumerate() {
         if idx > 0 {
             out.push('\n');
         }
-        let line = bidi.reorder_line(para, para.range.clone());
-        out.push_str(&line);
+        if !line.chars().any(is_logical_arabic_char) {
+            out.push_str(line);
+            continue;
+        }
+        let reshaped = arabic_reshape(line);
+        let bidi = BidiInfo::new(&reshaped, Some(Level::rtl()));
+        for para in &bidi.paragraphs {
+            let reordered = bidi.reorder_line(para, para.range.clone());
+            out.push_str(&reordered);
+        }
     }
     out
 }
@@ -33,8 +63,8 @@ pub fn tr(lang: &str, ar_text: &str, en_text: &str) -> String {
     }
 }
 
-fn is_arabic_char(c: char) -> bool {
-    matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
+fn is_logical_arabic_char(c: char) -> bool {
+    matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF)
 }
 
 #[cfg(test)]
@@ -52,5 +82,21 @@ mod tests {
         let out = ar("اتصال");
         assert_ne!(out, "اتصال");
         assert!(!out.is_empty());
+    }
+
+    #[test]
+    fn arabic_shaping_is_idempotent() {
+        let once = ar("تم نسخ رقم المعرف إلى الحافظة");
+        let twice = ar(&once);
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn multiline_preserves_line_order() {
+        let out = ar("السطر الأول\nالسطر الثاني");
+        let lines: Vec<&str> = out.split('\n').collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], ar("السطر الأول"));
+        assert_eq!(lines[1], ar("السطر الثاني"));
     }
 }

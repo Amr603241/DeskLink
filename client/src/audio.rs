@@ -160,7 +160,12 @@ pub fn spawn_audio_playback_thread(
                 &config,
                 move |data: &mut [i16], _| {
                     let is_muted = muted_play.load(Ordering::Relaxed);
-                    let mut guard = ring_play.lock().unwrap();
+                    let Ok(mut guard) = ring_play.lock() else {
+                        for sample in data.iter_mut() {
+                            *sample = 0;
+                        }
+                        return;
+                    };
                     for sample in data.iter_mut() {
                         *sample = if is_muted {
                             0
@@ -176,7 +181,12 @@ pub fn spawn_audio_playback_thread(
                 &config,
                 move |data: &mut [f32], _| {
                     let is_muted = muted_play.load(Ordering::Relaxed);
-                    let mut guard = ring_play.lock().unwrap();
+                    let Ok(mut guard) = ring_play.lock() else {
+                        for sample in data.iter_mut() {
+                            *sample = 0.0;
+                        }
+                        return;
+                    };
                     for sample in data.iter_mut() {
                         *sample = if is_muted {
                             0.0

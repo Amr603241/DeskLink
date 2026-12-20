@@ -72,11 +72,13 @@ pub async fn create_peer_connection(
 }
 
 /// Creates the `video` (unreliable/unordered), `control` (reliable/ordered),
-/// and `audio` (unreliable/unordered) DataChannels on the offerer (Viewer) side.
+/// `audio` (unreliable/unordered), and `input` (dedicated reliable/ordered) DataChannels
+/// on the offerer (Viewer) side.
 pub async fn create_viewer_channels(
     pc: &RTCPeerConnection,
 ) -> Result<
     (
+        Arc<RTCDataChannel>,
         Arc<RTCDataChannel>,
         Arc<RTCDataChannel>,
         Arc<RTCDataChannel>,
@@ -97,11 +99,16 @@ pub async fn create_viewer_channels(
         max_retransmits: Some(0),
         ..Default::default()
     };
+    let input_init = RTCDataChannelInit {
+        ordered: Some(true),
+        ..Default::default()
+    };
 
     let video_dc = pc.create_data_channel("video", Some(video_init)).await?;
     let control_dc = pc.create_data_channel("control", Some(control_init)).await?;
     let audio_dc = pc.create_data_channel("audio", Some(audio_init)).await?;
-    Ok((video_dc, control_dc, audio_dc))
+    let input_dc = pc.create_data_channel("input", Some(input_init)).await?;
+    Ok((video_dc, control_dc, audio_dc, input_dc))
 }
 
 /// Wires Trickle ICE candidate forwarding and connection state notifications.

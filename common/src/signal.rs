@@ -162,6 +162,12 @@ pub enum SignalMessage {
     Ping,
     Pong,
 
+    /// Query peers currently registered on a local/embedded signaling server.
+    DiscoverPeers,
+    PeersInfo {
+        peers: Vec<(DeviceId, String)>,
+    },
+
     /// Server-side error notification.
     Error { code: ErrorCode, message: String },
 }
@@ -181,6 +187,8 @@ impl SignalMessage {
             | SignalMessage::ClipboardText { to, .. } => Some(to),
             SignalMessage::Register { .. }
             | SignalMessage::Registered { .. }
+            | SignalMessage::DiscoverPeers
+            | SignalMessage::PeersInfo { .. }
             | SignalMessage::Ping
             | SignalMessage::Pong
             | SignalMessage::Error { .. } => None,
@@ -201,6 +209,8 @@ impl SignalMessage {
             | SignalMessage::ClipboardText { from, .. } => Some(from),
             SignalMessage::Register { .. }
             | SignalMessage::Registered { .. }
+            | SignalMessage::DiscoverPeers
+            | SignalMessage::PeersInfo { .. }
             | SignalMessage::Ping
             | SignalMessage::Pong
             | SignalMessage::Error { .. } => None,

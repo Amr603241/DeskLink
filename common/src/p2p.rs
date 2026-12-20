@@ -25,16 +25,16 @@ impl StreamQuality {
     /// Returns `(target_fps, jpeg_quality)`.
     pub fn params(self) -> (u32, u8) {
         match self {
-            StreamQuality::Fast => (18, 35),
-            StreamQuality::Balanced => (12, 55),
-            StreamQuality::HighQuality => (15, 80),
+            StreamQuality::Fast => (24, 42),
+            StreamQuality::Balanced => (20, 58),
+            StreamQuality::HighQuality => (20, 78),
         }
     }
 }
 
 /// Control-plane messages exchanged directly peer-to-peer (never through the signaling server).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum P2pControlMessage {
     Input(InputEvent),
     CtrlAltDel,

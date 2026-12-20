@@ -1,13 +1,12 @@
 use crate::arabic::ar;
-use crate::audio::list_audio_output_devices;
 use crate::bridge::{ServerStatus, UiCommand};
 use crate::license::{
     current_yyyymmdd, hardware_fingerprint, verify_license_key, LicenseTier,
 };
 use crate::port_forward::NetworkStatus;
 use crate::storage::{
-    build_wol_magic_packet, list_windows_printers, send_wol_magic_packet, ClientStorage,
-    InteractiveAccessPolicy, WolDevice,
+    build_wol_magic_packet, send_wol_magic_packet, ClientStorage, InteractiveAccessPolicy,
+    WolDevice,
 };
 use crate::webrtc_peer::IceConfig;
 use common::{DeviceId, PermissionProfile, SessionPermissions, StreamQuality};
@@ -69,18 +68,18 @@ impl SettingsSection {
 
     pub fn label(self) -> &'static str {
         match self {
-            SettingsSection::UserInterface => "🎨 واجهة المستخدم",
-            SettingsSection::Security => "🔒 الأمان",
-            SettingsSection::Privacy => "👁 الخصوصية",
-            SettingsSection::Display => "🖥 العرض",
-            SettingsSection::Audio => "🔊 الصوت",
-            SettingsSection::Connection => "🌐 الاتصال",
-            SettingsSection::FileTransfer => "📁 نقل الملفات",
-            SettingsSection::Recording => "⏺ التسجيل",
-            SettingsSection::Printer => "📄 الطابعة",
-            SettingsSection::WakeOnLan => "⚡ التشغيل عبر الشبكة",
-            SettingsSection::LicenseKey => "🔑 مفتاح الترخيص",
-            SettingsSection::About => "ℹ حول البرنامج",
+            SettingsSection::UserInterface => "واجهة المستخدم",
+            SettingsSection::Security => "الأمان",
+            SettingsSection::Privacy => "الخصوصية",
+            SettingsSection::Display => "العرض",
+            SettingsSection::Audio => "الصوت",
+            SettingsSection::Connection => "الاتصال",
+            SettingsSection::FileTransfer => "نقل الملفات",
+            SettingsSection::Recording => "التسجيل",
+            SettingsSection::Printer => "الطابعة",
+            SettingsSection::WakeOnLan => "التشغيل عبر الشبكة",
+            SettingsSection::LicenseKey => "مفتاح الترخيص",
+            SettingsSection::About => "حول البرنامج",
         }
     }
 }
@@ -142,10 +141,10 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                     if ui.add(btn).clicked() {
                         *sv.selected = sec;
                         if sec == SettingsSection::Printer && sv.cached_printers.is_empty() {
-                            *sv.cached_printers = list_windows_printers();
+                            let _ = sv.cmd_tx.send(UiCommand::RefreshPrinters);
                         } else if sec == SettingsSection::Audio && sv.cached_audio_devices.is_empty()
                         {
-                            *sv.cached_audio_devices = list_audio_output_devices();
+                            let _ = sv.cmd_tx.send(UiCommand::RefreshAudioDevices);
                         }
                     }
                     ui.add_space(2.0);
@@ -417,8 +416,8 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                                     );
                                 }
                             });
-                        if ui.button(ar("🔄 تحديث")).clicked() {
-                            *sv.cached_audio_devices = list_audio_output_devices();
+                        if ui.button(ar("تحديث")).clicked() {
+                            let _ = sv.cmd_tx.send(UiCommand::RefreshAudioDevices);
                         }
                     });
                 }
@@ -570,8 +569,8 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                                     );
                                 }
                             });
-                        if ui.button(ar("🔄 تحديث الطابعات")).clicked() {
-                            *sv.cached_printers = list_windows_printers();
+                        if ui.button(ar("تحديث الطابعات")).clicked() {
+                            let _ = sv.cmd_tx.send(UiCommand::RefreshPrinters);
                         }
                     });
                 }
@@ -711,9 +710,7 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
 
                                     ui.label(ar("قفل الجهاز:"));
                                     ui.label(match &info.hardware_id {
-                                        Some(bound) => {
-                                            format!("{} ({bound})", ar("مرتبط بهذا الجهاز"))
-                                        }
+                                        Some(bound) => ar(&format!("مرتبط بهذا الجهاز ({bound})")),
                                         None => ar("مفتاح مرن (غير مقيد بجهاز)"),
                                     });
                                     ui.end_row();
@@ -788,8 +785,8 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                                         egui::Color32::GRAY
                                     };
                                     let txt = match custom {
-                                        Some(val) => format!("{mark} {}: {val}", ar(label)),
-                                        None => format!("{mark} {}", ar(label)),
+                                        Some(val) => ar(&format!("{mark} {label}: {val}")),
+                                        None => ar(&format!("{mark} {label}")),
                                     };
                                     ui.colored_label(col, txt);
                                     if idx % 2 == 1 {
@@ -882,10 +879,10 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                         ui.set_width(ui.available_width());
                         ui.strong(ar("معلومات الإصدار"));
                         ui.add_space(6.0);
-                        ui.label(format!("{} {}", ar("الإصدار:"), env!("CARGO_PKG_VERSION")));
+                        ui.label(ar(&format!("الإصدار: {}", env!("CARGO_PKG_VERSION"))));
                         match sv.server_status {
                             ServerStatus::Connected(id) => {
-                                ui.label(format!("{} {}", ar("معرف الجهاز:"), id.formatted()));
+                                ui.label(ar(&format!("معرف الجهاز: {}", id.formatted())));
                                 ui.label(ar("حالة الاتصال: متصل بالخادم"));
                             }
                             ServerStatus::Connecting => {
@@ -896,9 +893,23 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                             }
                         }
                         ui.add_space(8.0);
-                        if ui.button(ar("التحقق من التحديثات")).clicked() {
-                            let _ = sv.cmd_tx.send(UiCommand::CheckForUpdates);
-                        }
+                        ui.horizontal(|ui| {
+                            if ui.button(ar("التحقق من التحديثات")).clicked() {
+                                let _ = sv.cmd_tx.send(UiCommand::CheckForUpdates);
+                            }
+                            if ui.button(ar("اختبار التحكم محلياً (تحريك الماوس)")).clicked() {
+                                match crate::input_inject::test_local_mouse_nudge() {
+                                    Ok(sent) => {
+                                        *sv.status_banner = Some(format!(
+                                            "تم تحريك الماوس محلياً بنجاح (SendInput={sent})"
+                                        ));
+                                    }
+                                    Err(err) => {
+                                        *sv.status_banner = Some(format!("فشل تحريك الماوس: {err}"));
+                                    }
+                                }
+                            }
+                        });
                     });
                 }
             });

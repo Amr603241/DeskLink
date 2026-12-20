@@ -1,11 +1,13 @@
-use common::DeviceId;
+use common::{DeviceId, SignalMessage};
+use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::net::UdpSocket;
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::RwLock;
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const DISCOVERY_PORT: u16 = 9001;
 
@@ -103,6 +105,81 @@ fn detect_subnet_broadcast() -> Option<String> {
             let [a, b, c, _] = ip.octets();
             Some(format!("{a}.{b}.{c}.255:{DISCOVERY_PORT}"))
         }
+        _ => None,
+    }
+}
+
+/// Scans the local `/24` subnet on TCP `port` (default 9000) in parallel (~250ms)
+/// and queries `SignalMessage::DiscoverPeers` on any open DeskLink instance.
+/// Works even when UDP broadcast is blocked by Windows Firewall or router AP isolation.
+pub async fn scan_lan_tcp_peers(
+    port: u16,
+    exclude_id: Option<DeviceId>,
+) -> Vec<(DeviceId, String, SocketAddr)> {
+    let local_ip = match detect_local_ipv4_sync() {
+        Some(ip) => ip,
+        None => return Vec::new(),
+    };
+    let [a, b, c, local_last] = local_ip.octets();
+
+    let mut handles = Vec::with_capacity(254);
+    for last in 1u8..=254u8 {
+        if last == local_last {
+            continue;
+        }
+        let target_ip = Ipv4Addr::new(a, b, c, last);
+        let addr = SocketAddr::new(target_ip.into(), port);
+        handles.push(tokio::spawn(async move {
+            let Ok(Ok(_)) =
+                tokio::time::timeout(Duration::from_millis(250), TcpStream::connect(addr)).await
+            else {
+                return Vec::new();
+            };
+            let url = format!("ws://{target_ip}:{port}");
+            let Ok(Ok((mut ws, _))) =
+                tokio::time::timeout(Duration::from_millis(500), connect_async(&url)).await
+            else {
+                return Vec::new();
+            };
+            let Ok(req) = serde_json::to_string(&SignalMessage::DiscoverPeers) else {
+                return Vec::new();
+            };
+            if ws.send(Message::Text(req.into())).await.is_err() {
+                return Vec::new();
+            }
+            let Ok(Some(Ok(Message::Text(txt)))) =
+                tokio::time::timeout(Duration::from_millis(500), ws.next()).await
+            else {
+                return Vec::new();
+            };
+            let Ok(SignalMessage::PeersInfo { peers }) = serde_json::from_str(&txt) else {
+                return Vec::new();
+            };
+            peers
+                .into_iter()
+                .map(|(id, name)| (id, name, addr))
+                .collect::<Vec<_>>()
+        }));
+    }
+
+    let mut found = Vec::new();
+    for h in handles {
+        if let Ok(list) = h.await {
+            for (id, name, addr) in list {
+                if exclude_id.as_ref() != Some(&id) {
+                    found.push((id, name, addr));
+                }
+            }
+        }
+    }
+    found
+}
+
+fn detect_local_ipv4_sync() -> Option<Ipv4Addr> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("8.8.8.8:80").ok()?;
+    match sock.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) => Some(ip),
         _ => None,
     }
 }

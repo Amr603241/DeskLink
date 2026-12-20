@@ -7,3 +7,5 @@ deploy/.env
 sessions.json
 DeskLink_Received/
 DeskLink_Recordings/
+vendor_key.pem
+vendor_key.txt

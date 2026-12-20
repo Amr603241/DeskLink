@@ -26,6 +26,15 @@ impl AppState {
         Self::default()
     }
 
+    /// Returns all currently registered `(DeviceId, device_name)` pairs.
+    pub async fn list_peers(&self) -> Vec<(DeviceId, String)> {
+        let peers = self.peers.read().await;
+        peers
+            .iter()
+            .map(|(id, entry)| (id.clone(), entry.device_name.clone()))
+            .collect()
+    }
+
     /// Registers a peer and returns its assigned `DeviceId`, unique `conn_id`,
     /// and outbound message receiver.
     pub async fn register(

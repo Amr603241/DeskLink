@@ -127,7 +127,13 @@ where
         }
 
         SignalMessage::Ping => send_json(ws_tx, &SignalMessage::Pong).await.is_ok(),
-        SignalMessage::Pong => true,
+        SignalMessage::Pong | SignalMessage::PeersInfo { .. } => true,
+        SignalMessage::DiscoverPeers => {
+            let peers = state.list_peers().await;
+            send_json(ws_tx, &SignalMessage::PeersInfo { peers })
+                .await
+                .is_ok()
+        }
 
         other => {
             let Some((my_id, _, _)) = registered.as_ref() else {

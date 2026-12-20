@@ -17,7 +17,18 @@ use eframe::egui;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc;
+
+static UI_HEARTBEAT_MS: AtomicU64 = AtomicU64::new(0);
+static UI_STAGE: AtomicU8 = AtomicU8::new(0);
+static UI_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+fn mark_ui_stage(stage: u8) {
+    let start = UI_START.get_or_init(Instant::now);
+    UI_STAGE.store(stage, Ordering::Release);
+    UI_HEARTBEAT_MS.store(start.elapsed().as_millis() as u64, Ordering::Release);
+}
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc as tokio_mpsc;
 
@@ -55,8 +66,16 @@ enum ViewLayout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyboardLayoutMode {
+    Auto,
+    Translate,
+    Map1to1,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScaleMode {
     Fit,
+    Stretch,
     Original,
 }
 
@@ -89,6 +108,16 @@ struct TransferProgress {
     is_upload: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolbarMenu {
+    Monitor,
+    Actions,
+    Keyboard,
+    Display,
+    Permissions,
+    Whiteboard,
+}
+
 #[derive(Debug, Clone)]
 struct WhiteboardStroke {
     points: Vec<(f32, f32)>,
@@ -100,6 +129,8 @@ struct SessionTabState {
     permissions: SessionPermissions,
     transport_kind: TransportKind,
     viewer_input_enabled: bool,
+    keyboard_layout: KeyboardLayoutMode,
+    active_monitor: usize,
     scale_mode: ScaleMode,
     stream_quality: StreamQuality,
     is_recording: bool,
@@ -109,11 +140,12 @@ struct SessionTabState {
     whiteboard_strokes: Vec<WhiteboardStroke>,
     active_stroke: Option<Vec<(f32, f32)>>,
     remote_texture: Option<egui::TextureHandle>,
-    last_frame_rgba: Option<(u32, u32, Vec<u8>)>,
     last_pointer_norm: Option<(f64, f64)>,
+    last_mouse_move_at: Instant,
     frame_counter: u32,
     fps_tick: Instant,
     current_fps: u32,
+    tx_input_count: u64,
 
     show_chat_panel: bool,
     chat_input: String,
@@ -139,6 +171,8 @@ impl SessionTabState {
             permissions,
             transport_kind: TransportKind::Connecting,
             viewer_input_enabled: allow_input,
+            keyboard_layout: KeyboardLayoutMode::Auto,
+            active_monitor: 1,
             scale_mode: ScaleMode::Fit,
             stream_quality: StreamQuality::Balanced,
             is_recording: false,
@@ -148,11 +182,12 @@ impl SessionTabState {
             whiteboard_strokes: Vec::new(),
             active_stroke: None,
             remote_texture: None,
-            last_frame_rgba: None,
             last_pointer_norm: None,
+            last_mouse_move_at: Instant::now(),
             frame_counter: 0,
             fps_tick: Instant::now(),
             current_fps: 0,
+            tx_input_count: 0,
             show_chat_panel: false,
             chat_input: String::new(),
             chat_history: Vec::new(),
@@ -178,12 +213,15 @@ pub struct DeskLinkApp {
     home_filter: HomeFilter,
     view_layout: ViewLayout,
     compact_mode: bool,
+    fullscreen_session: bool,
     server_status: ServerStatus,
     network_status: NetworkStatus,
 
     device_alias_input: String,
     remote_id_input: String,
     status_banner: Option<String>,
+    status_banner_at: Option<Instant>,
+    last_seen_banner: Option<String>,
 
     // Modals & Settings
     settings_section: SettingsSection,
@@ -218,16 +256,21 @@ pub struct DeskLinkApp {
 
     pending_request: Option<PendingRequest>,
     pending_file_confirm: Option<PendingFileConfirm>,
+    connecting_target: Option<DeviceId>,
 
     sessions: HashMap<DeviceId, SessionTabState>,
     session_order: Vec<DeviceId>,
+    active_toolbar_menu: Option<ToolbarMenu>,
 
     local_dir: PathBuf,
     local_entries: Vec<FileEntry>,
     selected_local_file: Option<String>,
 
-    clipboard: Option<Clipboard>,
-    last_clipboard_check: Instant,
+    clipboard_rx: mpsc::Receiver<String>,
+    local_dir_tx: mpsc::Sender<(PathBuf, Vec<FileEntry>)>,
+    local_dir_rx: mpsc::Receiver<(PathBuf, Vec<FileEntry>)>,
+    egui_ctx: egui::Context,
+    install_rx: Option<mpsc::Receiver<Result<String, String>>>,
     last_clipboard_text: String,
     last_remote_clipboard_text: String,
 }
@@ -256,6 +299,26 @@ impl DeskLinkApp {
             .collect::<Vec<_>>()
             .join(", ");
 
+        mark_ui_stage(0);
+        std::thread::spawn(|| {
+            let mut reported = false;
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let start = UI_START.get_or_init(Instant::now);
+                let now_ms = start.elapsed().as_millis() as u64;
+                let last = UI_HEARTBEAT_MS.load(Ordering::Acquire);
+                let stage = UI_STAGE.load(Ordering::Acquire);
+                if stage != 8 && stage != 0 && now_ms.saturating_sub(last) > 2000 {
+                    if !reported {
+                        reported = true;
+                        tracing::error!(stage, stalled_ms = now_ms.saturating_sub(last), "UI THREAD HUNG");
+                    }
+                } else {
+                    reported = false;
+                }
+            }
+        });
+
         let (cmd_tx, evt_rx) = start_backend(
             cc.egui_ctx.clone(),
             initial_name,
@@ -282,7 +345,39 @@ impl DeskLinkApp {
         let _ = cmd_tx.send(UiCommand::ConnectServer(storage.server_url.clone()));
 
         let local_dir = default_browse_dir();
-        let local_entries = read_dir_entries(&local_dir).unwrap_or_default();
+        let (local_dir_tx, local_dir_rx) = mpsc::channel::<(PathBuf, Vec<FileEntry>)>();
+        {
+            let dir_init = local_dir.clone();
+            let tx_init = local_dir_tx.clone();
+            let ctx_init = cc.egui_ctx.clone();
+            std::thread::spawn(move || {
+                let entries = read_dir_entries(&dir_init).unwrap_or_default();
+                let _ = tx_init.send((dir_init, entries));
+                ctx_init.request_repaint();
+            });
+        }
+        let local_entries = Vec::new();
+
+        let (clip_tx, clipboard_rx) = mpsc::channel::<String>();
+        let clip_ctx = cc.egui_ctx.clone();
+        std::thread::spawn(move || {
+            let mut cb = Clipboard::new().ok();
+            let mut last = String::new();
+            loop {
+                std::thread::sleep(Duration::from_millis(800));
+                if let Some(c) = cb.as_mut() {
+                    if let Ok(text) = c.get_text() {
+                        if !text.is_empty() && text != last {
+                            last = text.clone();
+                            if clip_tx.send(text).is_err() {
+                                break;
+                            }
+                            clip_ctx.request_repaint();
+                        }
+                    }
+                }
+            }
+        });
 
         Self {
             cmd_tx,
@@ -292,11 +387,15 @@ impl DeskLinkApp {
             home_filter: HomeFilter::All,
             view_layout: ViewLayout::Grid,
             compact_mode: false,
+            fullscreen_session: false,
+            active_toolbar_menu: None,
             server_status: ServerStatus::Connecting,
             network_status: NetworkStatus::default(),
             device_alias_input,
             remote_id_input: String::new(),
             status_banner: None,
+            status_banner_at: None,
+            last_seen_banner: None,
             settings_section: SettingsSection::UserInterface,
             show_password_modal: false,
             new_unattended_password: String::new(),
@@ -320,13 +419,17 @@ impl DeskLinkApp {
             discovered_peers: Vec::new(),
             pending_request: None,
             pending_file_confirm: None,
+            connecting_target: None,
             sessions: HashMap::new(),
             session_order: Vec::new(),
             local_dir,
             local_entries,
             selected_local_file: None,
-            clipboard: Clipboard::new().ok(),
-            last_clipboard_check: Instant::now(),
+            clipboard_rx,
+            local_dir_tx,
+            local_dir_rx,
+            egui_ctx: cc.egui_ctx.clone(),
+            install_rx: None,
             last_clipboard_text: String::new(),
             last_remote_clipboard_text: String::new(),
         }
@@ -343,11 +446,25 @@ impl DeskLinkApp {
     }
 
     fn refresh_local_dir(&mut self) {
-        self.local_entries = read_dir_entries(&self.local_dir).unwrap_or_default();
         self.selected_local_file = None;
+        let dir = self.local_dir.clone();
+        let tx = self.local_dir_tx.clone();
+        let ctx = self.egui_ctx.clone();
+        std::thread::spawn(move || {
+            let entries = read_dir_entries(&dir).unwrap_or_default();
+            let _ = tx.send((dir, entries));
+            ctx.request_repaint();
+        });
     }
 
     fn poll_auto_clipboard(&mut self) {
+        let mut latest_clip: Option<String> = None;
+        while let Ok(text) = self.clipboard_rx.try_recv() {
+            latest_clip = Some(text);
+        }
+        let Some(text) = latest_clip else {
+            return;
+        };
         if !self.storage.auto_clipboard_sync {
             return;
         }
@@ -360,29 +477,40 @@ impl DeskLinkApp {
         if !sess.permissions.allow_clipboard {
             return;
         }
-        if self.last_clipboard_check.elapsed() < Duration::from_millis(800) {
-            return;
-        }
-        self.last_clipboard_check = Instant::now();
-
-        let Some(cb) = self.clipboard.as_mut() else {
-            return;
-        };
-        if let Ok(text) = cb.get_text() {
-            if !text.is_empty()
-                && text != self.last_clipboard_text
-                && text != self.last_remote_clipboard_text
-            {
-                self.last_clipboard_text = text.clone();
-                let _ = self.cmd_tx.send(UiCommand::SendClipboard {
-                    to: peer_id.clone(),
-                    text,
-                });
-            }
+        if !text.is_empty()
+            && text != self.last_clipboard_text
+            && text != self.last_remote_clipboard_text
+        {
+            self.last_clipboard_text = text.clone();
+            let _ = self.cmd_tx.send(UiCommand::SendClipboard {
+                to: peer_id.clone(),
+                text,
+            });
         }
     }
 
     fn drain_backend_events(&mut self, ctx: &egui::Context) {
+        while let Ok((dir, entries)) = self.local_dir_rx.try_recv() {
+            if dir == self.local_dir {
+                self.local_entries = entries;
+            }
+        }
+        if let Some(rx) = &self.install_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.install_rx = None;
+                match res {
+                    Ok(msg) => {
+                        self.status_banner = Some(msg);
+                        self.show_install_modal = false;
+                    }
+                    Err(err) => {
+                        self.status_banner = Some(err);
+                    }
+                }
+            }
+        }
+
+        let mut latest_frames: HashMap<DeviceId, (u32, u32, Vec<u8>)> = HashMap::new();
         while let Ok(ev) = self.evt_rx.try_recv() {
             match ev {
                 BackendEvent::ConnectionState(state) => {
@@ -431,6 +559,7 @@ impl DeskLinkApp {
                     permissions,
                 } => {
                     self.pending_request = None;
+                    self.connecting_target = None;
                     self.status_banner = None;
 
                     let label = match role {
@@ -458,13 +587,6 @@ impl DeskLinkApp {
                             peer_id: peer_id.clone(),
                             msg: P2pControlMessage::SetQuality(self.storage.default_quality),
                         });
-                        if self.storage.auto_record_sessions {
-                            tab_state.is_recording = true;
-                            let _ = self.cmd_tx.send(UiCommand::ToggleRecording {
-                                peer_id: peer_id.clone(),
-                                enable: true,
-                            });
-                        }
                     }
 
                     self.sessions.insert(peer_id.clone(), tab_state);
@@ -473,6 +595,7 @@ impl DeskLinkApp {
                 BackendEvent::SessionEnded { peer_id, reason } => {
                     self.sessions.remove(&peer_id);
                     self.session_order.retain(|id| id != &peer_id);
+                    self.active_toolbar_menu = None;
                     if self.active_tab == ActiveTab::Session(peer_id) {
                         self.active_tab = self
                             .session_order
@@ -494,28 +617,7 @@ impl DeskLinkApp {
                     height,
                     rgba,
                 } => {
-                    if let Some(sess) = self.sessions.get_mut(&peer_id) {
-                        let size = [width as usize, height as usize];
-                        let color_img = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
-                        let tex_name = format!("remote_screen_{}", peer_id.as_str());
-                        match sess.remote_texture.as_mut() {
-                            Some(tex) => tex.set(color_img, egui::TextureOptions::LINEAR),
-                            None => {
-                                sess.remote_texture = Some(ctx.load_texture(
-                                    tex_name,
-                                    color_img,
-                                    egui::TextureOptions::LINEAR,
-                                ));
-                            }
-                        }
-                        sess.last_frame_rgba = Some((width, height, rgba));
-                        sess.frame_counter += 1;
-                        if sess.fps_tick.elapsed() >= Duration::from_secs(1) {
-                            sess.current_fps = sess.frame_counter;
-                            sess.frame_counter = 0;
-                            sess.fps_tick = Instant::now();
-                        }
-                    }
+                    latest_frames.insert(peer_id, (width, height, rgba));
                 }
                 BackendEvent::ChatReceived {
                     peer_id,
@@ -536,11 +638,7 @@ impl DeskLinkApp {
                 BackendEvent::ClipboardReceived { text } => {
                     self.last_remote_clipboard_text = text.clone();
                     self.last_clipboard_text = text.clone();
-                    if let Some(cb) = self.clipboard.as_mut() {
-                        let _ = cb.set_text(text.clone());
-                    } else {
-                        ctx.copy_text(text.clone());
-                    }
+                    ctx.copy_text(text.clone());
                     if let ActiveTab::Session(ref peer_id) = self.active_tab {
                         if let Some(sess) = self.sessions.get_mut(peer_id) {
                             sess.clipboard_draft = text;
@@ -570,6 +668,9 @@ impl DeskLinkApp {
                 }
                 BackendEvent::RecordingSaved { path, .. } => {
                     self.status_banner = Some(format!("تم حفظ تسجيل الجلسة: {}", path.display()));
+                }
+                BackendEvent::ScreenshotSaved(path) => {
+                    self.status_banner = Some(format!("تم حفظ اللقطة: {}", path.display()));
                 }
                 BackendEvent::IncomingFileConfirm {
                     peer_id,
@@ -638,8 +739,39 @@ impl DeskLinkApp {
                 BackendEvent::NetworkInfo(info) => {
                     self.network_status = info;
                 }
+                BackendEvent::PrintersListed(list) => {
+                    self.cached_printers = list;
+                }
+                BackendEvent::AudioDevicesListed(list) => {
+                    self.cached_audio_devices = list;
+                }
                 BackendEvent::ErrorMessage(msg) => {
+                    self.connecting_target = None;
                     self.status_banner = Some(msg);
+                }
+            }
+        }
+
+        for (peer_id, (width, height, rgba)) in latest_frames {
+            if let Some(sess) = self.sessions.get_mut(&peer_id) {
+                let size = [width as usize, height as usize];
+                let color_img = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                let tex_name = format!("remote_screen_{}", peer_id.as_str());
+                match sess.remote_texture.as_mut() {
+                    Some(tex) => tex.set(color_img, egui::TextureOptions::LINEAR),
+                    None => {
+                        sess.remote_texture = Some(ctx.load_texture(
+                            tex_name,
+                            color_img,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                }
+                sess.frame_counter += 1;
+                if sess.fps_tick.elapsed() >= Duration::from_secs(1) {
+                    sess.current_fps = sess.frame_counter;
+                    sess.frame_counter = 0;
+                    sess.fps_tick = Instant::now();
                 }
             }
         }
@@ -651,11 +783,8 @@ impl DeskLinkApp {
             .filter(|s| !s.is_empty())
             .map(ClientStorage::hash_password);
 
-        self.status_banner = Some(format!(
-            "{} {}",
-            ar("جاري الاتصال بالجهاز:"),
-            target.formatted()
-        ));
+        self.connecting_target = Some(target.clone());
+        self.status_banner = None;
         let _ = self.cmd_tx.send(UiCommand::RequestSession {
             target,
             password_hash,
@@ -679,31 +808,12 @@ impl DeskLinkApp {
     }
 
     fn save_local_screenshot(&mut self, peer_id: &DeviceId) {
-        let Some(sess) = self.sessions.get(peer_id) else {
-            return;
-        };
-        let Some((w, h, rgba)) = &sess.last_frame_rgba else {
-            self.status_banner = Some("لا توجد صورة شاشة متاحة للحفظ حالياً".into());
-            return;
-        };
-        let dir = default_browse_dir().join("DeskLink_Screenshots");
-        if let Err(err) = std::fs::create_dir_all(&dir) {
-            self.status_banner = Some(format!("تعذر إنشاء مجلد اللقطات: {err}"));
+        if !self.sessions.contains_key(peer_id) {
             return;
         }
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let path = dir.join(format!("screenshot_{ts}.jpg"));
-        match image::save_buffer(&path, rgba, *w, *h, image::ExtendedColorType::Rgba8) {
-            Ok(()) => {
-                self.status_banner = Some(format!("تم حفظ اللقطة: {}", path.display()));
-            }
-            Err(err) => {
-                self.status_banner = Some(format!("فشل حفظ اللقطة: {err}"));
-            }
-        }
+        let _ = self.cmd_tx.send(UiCommand::SaveScreenshot {
+            peer_id: peer_id.clone(),
+        });
     }
 
     fn render_anydesk_chrome(&mut self, ctx: &egui::Context) {
@@ -719,8 +829,20 @@ impl DeskLinkApp {
             egui::Color32::from_rgb(216, 216, 220)
         };
 
-        // 1. Top Dark Tab Strip
-        egui::TopBottomPanel::top("anydesk_tab_strip")
+        // Allow F11 to toggle fullscreen during an active session
+        if matches!(self.active_tab, ActiveTab::Session(_))
+            && ctx.input(|i| i.key_pressed(egui::Key::F11))
+        {
+            self.fullscreen_session = !self.fullscreen_session;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen_session));
+        }
+
+        let in_fullscreen_session =
+            self.fullscreen_session && matches!(self.active_tab, ActiveTab::Session(_));
+
+        if !in_fullscreen_session {
+            // 1. Top Dark Tab Strip
+            egui::TopBottomPanel::top("anydesk_tab_strip")
             .frame(
                 egui::Frame::none()
                     .fill(header_bg)
@@ -772,7 +894,7 @@ impl DeskLinkApp {
                         egui::Color32::from_rgb(230, 230, 235)
                     };
                     let home_btn = egui::Button::new(
-                        egui::RichText::new(tr(&self.storage.language, "🖥 جلسة جديدة", "🖥 New Session")).color(home_fg),
+                        egui::RichText::new(tr(&self.storage.language, "جلسة جديدة", "New Session")).color(home_fg),
                     )
                     .fill(home_fill)
                     .rounding(egui::Rounding {
@@ -891,13 +1013,12 @@ impl DeskLinkApp {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new("⚙")
+                                    egui::RichText::new(tr(&self.storage.language, "الإعدادات", "Settings"))
                                         .color(egui::Color32::WHITE)
-                                        .size(15.0),
+                                        .size(12.5),
                                 )
                                 .frame(false),
                             )
-                            .on_hover_text(ar("الإعدادات"))
                             .clicked()
                         {
                             self.active_tab = if self.active_tab == ActiveTab::Settings {
@@ -907,17 +1028,21 @@ impl DeskLinkApp {
                             };
                         }
 
-                        let theme_icon = if self.storage.dark_mode { "☀" } else { "🌙" };
+                        ui.add_space(6.0);
+                        let theme_lbl = if self.storage.dark_mode {
+                            tr(&self.storage.language, "فاتح", "Light")
+                        } else {
+                            tr(&self.storage.language, "داكن", "Dark")
+                        };
                         if ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new(theme_icon)
-                                        .color(egui::Color32::WHITE)
-                                        .size(15.0),
+                                    egui::RichText::new(theme_lbl)
+                                        .color(egui::Color32::from_rgb(210, 212, 220))
+                                        .size(12.5),
                                 )
                                 .frame(false),
                             )
-                            .on_hover_text(ar("تبديل الوضع الليلي والنهاري"))
                             .clicked()
                         {
                             self.storage.dark_mode = !self.storage.dark_mode;
@@ -1014,6 +1139,7 @@ impl DeskLinkApp {
                     }
                 });
             });
+        }
     }
 
     fn render_compact_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1024,7 +1150,7 @@ impl DeskLinkApp {
                 ui.strong(egui::RichText::new("DeskLink").size(15.0));
                 ui.colored_label(
                     STATUS_GREEN,
-                    format!("● {} {}", ar("جلسات نشطة:"), self.sessions.len()),
+                    ar(&format!("● جلسات نشطة: {}", self.sessions.len())),
                 );
             });
             ui.add_space(8.0);
@@ -1059,380 +1185,87 @@ impl DeskLinkApp {
         } else {
             egui::Color32::from_rgb(225, 226, 230)
         };
-        let orange = egui::Color32::from_rgb(243, 108, 33);
-        let blue = egui::Color32::from_rgb(21, 101, 216);
-        let can_connect = matches!(self.server_status, ServerStatus::Connected(_));
+        let installed = is_installed_in_local_appdata();
 
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(12.0);
+            ui.add_space(16.0);
 
-            // Top AnyDesk-style 5-tile action row (top-aligned, uniform 156px height)
-            egui::ScrollArea::horizontal()
-                .id_salt("home_top_tiles")
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        let card_h = 156.0_f32;
+            // 1. Centered "Your Address" Hero Strip (matching AnyDesk 7 screenshot)
+            ui.vertical_centered(|ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(((ui.available_width() - 440.0) / 2.0).max(0.0));
+                    ui.label(
+                        egui::RichText::new(tr(
+                            &self.storage.language,
+                            "عنوان جهازك",
+                            "Your Address",
+                        ))
+                        .size(14.0)
+                        .color(egui::Color32::GRAY),
+                    );
+                    ui.add_space(10.0);
 
-                        // 1. This Desk Card (red left accent)
-                        egui::Frame::none()
-                            .fill(card_bg)
-                            .stroke(egui::Stroke::new(1.0_f32, card_border))
-                            .rounding(egui::Rounding::same(3.0))
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(256.0, card_h));
-                                ui.set_max_size(egui::vec2(256.0, card_h));
-                                ui.horizontal(|ui| {
-                                    let (strip, _) = ui.allocate_exact_size(
-                                        egui::vec2(4.0, card_h),
-                                        egui::Sense::hover(),
-                                    );
-                                    ui.painter().rect_filled(strip, 0.0, ANYDESK_RED);
-                                    ui.add_space(10.0);
-                                    ui.vertical(|ui| {
-                                        ui.set_max_width(230.0);
-                                        ui.add_space(10.0);
-                                        ui.label(
-                                            egui::RichText::new(tr(
-                                                &self.storage.language,
-                                                "هذا الجهاز",
-                                                "This Desk",
-                                            ))
-                                            .size(18.0)
-                                            .color(ANYDESK_RED),
-                                        );
-                                        ui.add_space(2.0);
-                                        ui.small(tr(
-                                            &self.storage.language,
-                                            "يمكن الوصول إلى هذا الجهاز عبر هذا العنوان.",
-                                            "Your Desk can be accessed with this address.",
-                                        ));
-                                        ui.add_space(8.0);
-                                        egui::Frame::none()
-                                            .fill(if is_dark {
-                                                egui::Color32::from_rgb(48, 48, 54)
-                                            } else {
-                                                egui::Color32::from_rgb(248, 248, 250)
-                                            })
-                                            .stroke(egui::Stroke::new(1.0_f32, card_border))
-                                            .inner_margin(egui::Margin::symmetric(8.0, 5.0))
-                                            .show(ui, |ui| {
-                                                ui.set_width(210.0);
-                                                ui.horizontal(|ui| {
-                                                    ui.label("ID:");
-                                                    if let ServerStatus::Connected(id) =
-                                                        &self.server_status
-                                                    {
-                                                        if ui
-                                                            .add(
-                                                                egui::Button::new(
-                                                                    egui::RichText::new(
-                                                                        id.formatted(),
-                                                                    )
-                                                                    .size(17.0)
-                                                                    .strong(),
-                                                                )
-                                                                .frame(false),
-                                                            )
-                                                            .on_hover_text(ar("نسخ المعرف"))
-                                                            .clicked()
-                                                        {
-                                                            ctx.copy_text(id.as_str().to_string());
-                                                            self.status_banner = Some(
-                                                                "تم نسخ رقم المعرف إلى الحافظة"
-                                                                    .into(),
-                                                            );
-                                                        }
-                                                    } else {
-                                                        ui.strong("--- --- ---");
-                                                    }
-                                                });
-                                            });
-                                        ui.add_space(6.0);
-                                        if ui
-                                            .add(
-                                                egui::Button::new(
-                                                    egui::RichText::new(tr(
-                                                        &self.storage.language,
-                                                        "نسخ الدعوة...",
-                                                        "Copy invitation...",
-                                                    ))
-                                                    .color(blue)
-                                                    .underline()
-                                                    .size(12.0),
-                                                )
-                                                .frame(false),
-                                            )
-                                            .clicked()
-                                        {
-                                            if let ServerStatus::Connected(id) = &self.server_status
-                                            {
-                                                ctx.copy_text(id.as_str().to_string());
-                                                self.status_banner =
-                                                    Some("تم نسخ رقم المعرف إلى الحافظة".into());
-                                            }
-                                        }
-                                    });
-                                });
-                            });
+                    if let ServerStatus::Connected(id) = &self.server_status {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(id.formatted())
+                                        .size(32.0)
+                                        .strong()
+                                        .color(ANYDESK_RED),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(ar("انقر لنسخ المعرف"))
+                            .clicked()
+                        {
+                            ctx.copy_text(id.as_str().to_string());
+                            self.status_banner = Some("تم نسخ رقم المعرف إلى الحافظة".into());
+                        }
+                    } else {
+                        ui.label(
+                            egui::RichText::new("--- --- ---")
+                                .size(32.0)
+                                .strong()
+                                .color(egui::Color32::GRAY),
+                        );
+                    }
 
-                        ui.add_space(10.0);
+                    ui.add_space(6.0);
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("i")
+                                    .size(12.0)
+                                    .color(egui::Color32::GRAY),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_text(ar("إعدادات الأمان وكلمة المرور"))
+                        .clicked()
+                    {
+                        self.new_unattended_password.clear();
+                        self.show_password_modal = true;
+                    }
 
-                        // 2. Remote Desk Card (orange left accent + green Connect button)
-                        egui::Frame::none()
-                            .fill(card_bg)
-                            .stroke(egui::Stroke::new(1.0_f32, card_border))
-                            .rounding(egui::Rounding::same(3.0))
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(275.0, card_h));
-                                ui.set_max_size(egui::vec2(275.0, card_h));
-                                ui.horizontal(|ui| {
-                                    let (strip, _) = ui.allocate_exact_size(
-                                        egui::vec2(4.0, card_h),
-                                        egui::Sense::hover(),
-                                    );
-                                    ui.painter().rect_filled(strip, 0.0, orange);
-                                    ui.add_space(10.0);
-                                    ui.vertical(|ui| {
-                                        ui.set_max_width(248.0);
-                                        ui.add_space(10.0);
-                                        ui.label(
-                                            egui::RichText::new(tr(
-                                                &self.storage.language,
-                                                "جهاز بعيد",
-                                                "Remote Desk",
-                                            ))
-                                            .size(18.0)
-                                            .color(orange),
-                                        );
-                                        ui.add_space(2.0);
-                                        ui.small(tr(
-                                            &self.storage.language,
-                                            "أدخل عنوان الجهاز البعيد للاتصال به.",
-                                            "Enter the address of the remote desk.",
-                                        ));
-                                        ui.add_space(8.0);
-                                        let resp = ui.add(
-                                            egui::TextEdit::singleline(&mut self.remote_id_input)
-                                                .desired_width(240.0)
-                                                .hint_text("123 456 789"),
-                                        );
-                                        if resp.lost_focus()
-                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                            && can_connect
-                                        {
-                                            self.trigger_connect_from_bar(false);
-                                        }
-                                        ui.add_space(10.0);
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                let conn_btn = egui::Button::new(
-                                                    egui::RichText::new(tr(
-                                                        &self.storage.language,
-                                                        "اتصال",
-                                                        "Connect",
-                                                    ))
-                                                    .color(egui::Color32::WHITE)
-                                                    .strong(),
-                                                )
-                                                .fill(STATUS_GREEN)
-                                                .min_size(egui::vec2(96.0, 28.0));
-                                                if ui.add_enabled(can_connect, conn_btn).clicked() {
-                                                    self.trigger_connect_from_bar(false);
-                                                }
-                                            },
-                                        );
-                                    });
-                                });
-                            });
-
-                        ui.add_space(10.0);
-
-                        // 3. Install / Manage Installation Tile (Orange)
-                        let installed = is_installed_in_local_appdata();
-                        egui::Frame::none()
-                            .fill(orange)
-                            .rounding(egui::Rounding::same(3.0))
-                            .inner_margin(egui::Margin::same(14.0))
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(165.0, card_h - 28.0));
-                                ui.set_max_size(egui::vec2(165.0, card_h - 28.0));
-                                ui.vertical(|ui| {
-                                    ui.strong(
-                                        egui::RichText::new(tr(
-                                            &self.storage.language,
-                                            "تثبيت البرنامج",
-                                            "Install DeskLink",
-                                        ))
-                                        .color(egui::Color32::WHITE)
-                                        .size(15.0),
-                                    );
-                                    ui.add_space(6.0);
-                                    ui.label(
-                                        egui::RichText::new(if installed {
-                                            ar("مثبت على هذا الكمبيوتر")
-                                        } else {
-                                            ar("نسخ وتثبيت البرنامج\nمع اختصار سطح المكتب")
-                                        })
-                                        .color(egui::Color32::from_rgb(255, 236, 224))
-                                        .size(11.5),
-                                    );
-                                    ui.add_space(10.0);
-                                    let btn_lbl = if installed {
-                                        tr(&self.storage.language, "إدارة التثبيت...", "Manage install...")
-                                    } else {
-                                        tr(&self.storage.language, "تثبيت الآن...", "Install now...")
-                                    };
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new(btn_lbl)
-                                                    .color(egui::Color32::WHITE)
-                                                    .underline()
-                                                    .size(12.0),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.show_install_modal = true;
-                                    }
-                                });
-                            });
-
-                        ui.add_space(10.0);
-
-                        // 4. Security, Unattended Password & Permissions Tile (Red)
-                        egui::Frame::none()
-                            .fill(ANYDESK_RED)
-                            .rounding(egui::Rounding::same(3.0))
-                            .inner_margin(egui::Margin::same(14.0))
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(195.0, card_h - 28.0));
-                                ui.set_max_size(egui::vec2(195.0, card_h - 28.0));
-                                ui.vertical(|ui| {
-                                    ui.strong(
-                                        egui::RichText::new(tr(
-                                            &self.storage.language,
-                                            "الأمان والصلاحيات",
-                                            "Security & Permissions",
-                                        ))
-                                        .color(egui::Color32::WHITE)
-                                        .size(15.0),
-                                    );
-                                    ui.add_space(6.0);
-                                    ui.label(
-                                        egui::RichText::new(ar(
-                                            "كلمة مرور الوصول الدائم\nوصلاحيات التحكم في الجهاز.",
-                                        ))
-                                        .color(egui::Color32::from_rgb(255, 225, 222))
-                                        .size(11.5),
-                                    );
-                                    ui.add_space(8.0);
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new(tr(
-                                                    &self.storage.language,
-                                                    "إعداد كلمة المرور...",
-                                                    "Set password...",
-                                                ))
-                                                .color(egui::Color32::WHITE)
-                                                .underline()
-                                                .size(12.0),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.new_unattended_password.clear();
-                                        self.show_password_modal = true;
-                                    }
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new(tr(
-                                                    &self.storage.language,
-                                                    "تعديل الصلاحيات...",
-                                                    "Edit permissions...",
-                                                ))
-                                                .color(egui::Color32::WHITE)
-                                                .underline()
-                                                .size(12.0),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.show_permissions_modal = true;
-                                    }
-                                });
-                            });
-
-                        ui.add_space(10.0);
-
-                        // 5. License / Pro Features Tile (Blue)
-                        egui::Frame::none()
-                            .fill(blue)
-                            .rounding(egui::Rounding::same(3.0))
-                            .inner_margin(egui::Margin::same(14.0))
-                            .show(ui, |ui| {
-                                ui.set_min_size(egui::vec2(175.0, card_h - 28.0));
-                                ui.set_max_size(egui::vec2(175.0, card_h - 28.0));
-                                ui.vertical(|ui| {
-                                    ui.strong(
-                                        egui::RichText::new(tr(
-                                            &self.storage.language,
-                                            "النسخة الاحترافية",
-                                            "DeskLink Pro",
-                                        ))
-                                        .color(egui::Color32::WHITE)
-                                        .size(15.0),
-                                    );
-                                    ui.add_space(6.0);
-                                    ui.label(
-                                        egui::RichText::new(ar(
-                                            "ترخيص رقمي وجلسات متعددة\nوتسجيل كامل للجلسات.",
-                                        ))
-                                        .color(egui::Color32::from_rgb(215, 232, 255))
-                                        .size(11.5),
-                                    );
-                                    ui.add_space(10.0);
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new(tr(
-                                                    &self.storage.language,
-                                                    "تفعيل الترخيص...",
-                                                    "Activate license...",
-                                                ))
-                                                .color(egui::Color32::WHITE)
-                                                .underline()
-                                                .size(12.0),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.settings_section = SettingsSection::LicenseKey;
-                                        self.active_tab = ActiveTab::Settings;
-                                    }
-                                });
-                            });
-                    });
-                });
-
-            if let Some(banner) = &self.status_banner {
-                ui.add_space(8.0);
-                egui::Frame::none()
-                    .fill(egui::Color32::from_rgb(255, 240, 238))
+                    ui.add_space(6.0);
+                    let invite_btn = egui::Button::new(
+                        egui::RichText::new(tr(&self.storage.language, "دعوة", "Invite"))
+                            .color(ANYDESK_RED)
+                            .size(12.5),
+                    )
+                    .fill(egui::Color32::TRANSPARENT)
                     .stroke(egui::Stroke::new(1.0_f32, ANYDESK_RED))
-                    .rounding(egui::Rounding::same(4.0))
-                    .inner_margin(egui::Margin::symmetric(12.0, 6.0))
-                    .show(ui, |ui| {
-                        ui.colored_label(ANYDESK_RED, ar(banner));
-                    });
-            }
+                    .rounding(egui::Rounding::same(3.0))
+                    .min_size(egui::vec2(64.0, 26.0));
+                    if ui.add(invite_btn).clicked() {
+                        if let ServerStatus::Connected(id) = &self.server_status {
+                            ctx.copy_text(id.as_str().to_string());
+                            self.status_banner = Some("تم نسخ رقم المعرف إلى الحافظة".into());
+                        }
+                    }
+                });
+            });
 
             ui.add_space(16.0);
 
@@ -1450,14 +1283,16 @@ impl DeskLinkApp {
                         egui::RichText::new(lbl)
                             .color(ANYDESK_RED)
                             .strong()
-                            .size(14.0)
+                            .size(13.5)
                     } else {
-                        egui::RichText::new(lbl).size(14.0)
+                        egui::RichText::new(lbl)
+                            .color(egui::Color32::GRAY)
+                            .size(13.5)
                     };
                     if ui.add(egui::Button::new(text).frame(false)).clicked() {
                         self.home_filter = filter;
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1479,9 +1314,170 @@ impl DeskLinkApp {
             });
 
             ui.separator();
-            ui.add_space(10.0);
+            ui.add_space(8.0);
 
-            // 3. Filtered Sessions (or Discovered LAN peers)
+            // 3. Status & Install Banner Cards (matching AnyDesk News/Status row)
+            if self.home_filter == HomeFilter::All {
+                ui.horizontal_top(|ui| {
+                    let tile_h = 128.0_f32;
+                    // Red Action Card: Install DeskLink (or Security & Permissions if installed)
+                    egui::Frame::none()
+                        .fill(ANYDESK_RED)
+                        .rounding(egui::Rounding::same(3.0))
+                        .inner_margin(egui::Margin::same(14.0))
+                        .show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(210.0, tile_h - 28.0));
+                            ui.set_max_size(egui::vec2(210.0, tile_h - 28.0));
+                            ui.vertical(|ui| {
+                                if !installed {
+                                    ui.strong(
+                                        egui::RichText::new(ar("تثبيت البرنامج"))
+                                            .color(egui::Color32::WHITE)
+                                            .size(15.0),
+                                    );
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new(ar(
+                                            "تثبيت فعلي مع اختصارات النظام\nوتسجيل في برامج ويندوز.",
+                                        ))
+                                        .color(egui::Color32::from_rgb(255, 225, 222))
+                                        .size(11.5),
+                                    );
+                                    ui.add_space(12.0);
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(ar("تثبيت الآن"))
+                                                    .color(egui::Color32::WHITE)
+                                                    .underline()
+                                                    .size(12.0),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.show_install_modal = true;
+                                    }
+                                } else {
+                                    ui.strong(
+                                        egui::RichText::new(ar("الأمان والصلاحيات"))
+                                            .color(egui::Color32::WHITE)
+                                            .size(15.0),
+                                    );
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new(ar(
+                                            "كلمة مرور الوصول الدائم\nوصلاحيات التحكم في الجهاز.",
+                                        ))
+                                        .color(egui::Color32::from_rgb(255, 225, 222))
+                                        .size(11.5),
+                                    );
+                                    ui.add_space(10.0);
+                                    ui.horizontal(|ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(ar("كلمة المرور"))
+                                                        .color(egui::Color32::WHITE)
+                                                        .underline()
+                                                        .size(11.5),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.new_unattended_password.clear();
+                                            self.show_password_modal = true;
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(ar("الصلاحيات"))
+                                                        .color(egui::Color32::WHITE)
+                                                        .underline()
+                                                        .size(11.5),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.show_permissions_modal = true;
+                                        }
+                                    });
+                                }
+                            });
+                        });
+
+                    ui.add_space(10.0);
+
+                    // White Bordered Card: DeskLink Status
+                    egui::Frame::none()
+                        .fill(card_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, card_border))
+                        .rounding(egui::Rounding::same(3.0))
+                        .inner_margin(egui::Margin::same(14.0))
+                        .show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(230.0, tile_h - 28.0));
+                            ui.set_max_size(egui::vec2(230.0, tile_h - 28.0));
+                            ui.vertical(|ui| {
+                                ui.strong(
+                                    egui::RichText::new(tr(
+                                        &self.storage.language,
+                                        "حالة البرنامج",
+                                        "DeskLink Status",
+                                    ))
+                                    .size(15.0),
+                                );
+                                ui.add_space(6.0);
+                                let status_line = match &self.server_status {
+                                    ServerStatus::Connected(_) => {
+                                        ar("متصل وجاهز لاستقبال الجلسات")
+                                    }
+                                    ServerStatus::Connecting => ar("جاري الاتصال بالخادم..."),
+                                    ServerStatus::Disconnected => ar("غير متصل بالخادم"),
+                                };
+                                ui.small(status_line);
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    if installed
+                                        && ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(ar("إدارة التثبيت"))
+                                                        .color(ANYDESK_RED)
+                                                        .underline()
+                                                        .size(11.5),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.show_install_modal = true;
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(ar("الترخيص"))
+                                                    .color(ANYDESK_RED)
+                                                    .underline()
+                                                    .size(11.5),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.settings_section = SettingsSection::LicenseKey;
+                                        self.active_tab = ActiveTab::Settings;
+                                    }
+                                });
+                            });
+                        });
+                });
+
+                ui.add_space(16.0);
+            }
+
+            // 4. Filtered Sessions & Discovered LAN Peers
             let can_connect = matches!(self.server_status, ServerStatus::Connected(_));
             let is_connected = matches!(self.server_status, ServerStatus::Connected(_));
 
@@ -1774,6 +1770,7 @@ impl DeskLinkApp {
     }
 
     fn render_session_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, peer_id: DeviceId) {
+        mark_ui_stage(40);
         let Some(sess_snapshot) = self.sessions.get(&peer_id).map(|s| {
             (
                 s.role,
@@ -1786,6 +1783,8 @@ impl DeskLinkApp {
                 s.audio_muted,
                 s.privacy_mode,
                 s.whiteboard_active,
+                s.keyboard_layout,
+                s.active_monitor,
                 s.unread_chat_count,
                 s.show_chat_panel,
                 s.show_file_transfer_modal,
@@ -1803,11 +1802,13 @@ impl DeskLinkApp {
             transport_kind,
             input_enabled,
             scale_mode,
-            stream_quality,
+            _stream_quality,
             is_recording,
-            audio_muted,
+            _audio_muted,
             privacy_mode,
             whiteboard_active,
+            _keyboard_layout,
+            active_monitor,
             unread_chat_count,
             show_chat_panel,
             show_file_transfer_modal,
@@ -1815,7 +1816,7 @@ impl DeskLinkApp {
             remote_dir,
         ) = sess_snapshot;
 
-        let mut take_screenshot = false;
+        let mut next_toolbar_menu = self.active_toolbar_menu;
 
         let fps_val = self
             .sessions
@@ -1823,12 +1824,29 @@ impl DeskLinkApp {
             .map(|s| s.current_fps)
             .unwrap_or(0);
 
+        mark_ui_stage(41);
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+            let disc_btn = egui::Button::new(
+                egui::RichText::new(ar("قطع الاتصال")).color(egui::Color32::WHITE),
+            )
+            .fill(ANYDESK_RED);
+            if ui.add(disc_btn).clicked() {
+                tracing::info!("CLICK: قطع الاتصال");
+                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                    peer_id: peer_id.clone(),
+                    msg: P2pControlMessage::Input(InputEvent::ReleaseAllKeys),
+                });
+                let _ = self.cmd_tx.send(UiCommand::DisconnectSession(peer_id.clone()));
+                tracing::info!("DONE: قطع الاتصال");
+            }
+
+            ui.separator();
             let role_text = match role {
                 SessionRole::Host => ar("مضيف"),
                 SessionRole::Viewer => ar("متحكم"),
             };
-            ui.strong(format!("{role_text} — {}", peer_id.formatted()));
+            ui.strong(format!("{role_text} - {}", peer_id.formatted()));
             let (t_color, t_label) = match transport_kind {
                 TransportKind::P2pDirect => (STATUS_GREEN, "P2P"),
                 TransportKind::Relay => (STATUS_YELLOW, "TURN"),
@@ -1839,160 +1857,44 @@ impl DeskLinkApp {
             if role == SessionRole::Viewer && fps_val > 0 {
                 ui.small(format!("{fps_val} FPS"));
             }
+            if role == SessionRole::Viewer {
+                let tx_cnt = self
+                    .sessions
+                    .get(&peer_id)
+                    .map(|s| s.tx_input_count)
+                    .unwrap_or(0);
+                ui.small(format!("TX:{tx_cnt}"));
+            } else {
+                let rx_cnt = crate::input_inject::HOST_RX_COUNT
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                let inj_cnt = crate::input_inject::HOST_INJ_COUNT
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                ui.small(format!("RX:{rx_cnt} INJ:{inj_cnt}"));
+            }
             ui.separator();
 
             if role == SessionRole::Viewer {
-                let fit_label = match scale_mode {
-                    ScaleMode::Fit => ar("🔍 ملاءمة الشاشة"),
-                    ScaleMode::Original => ar("🔍 الحجم الأصلي"),
-                };
-                if ui.button(fit_label).clicked() {
-                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                        s.scale_mode = match s.scale_mode {
-                            ScaleMode::Fit => ScaleMode::Original,
-                            ScaleMode::Original => ScaleMode::Fit,
-                        };
-                    }
-                }
-
-                let q_label = match stream_quality {
-                    StreamQuality::Fast => ar("⚡ سريع"),
-                    StreamQuality::Balanced => ar("⚖ متوازن"),
-                    StreamQuality::HighQuality => ar("💎 دقة عالية"),
-                };
-                if ui.button(q_label).clicked() {
-                    let next_q = match stream_quality {
-                        StreamQuality::Fast => StreamQuality::Balanced,
-                        StreamQuality::Balanced => StreamQuality::HighQuality,
-                        StreamQuality::HighQuality => StreamQuality::Fast,
-                    };
-                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                        s.stream_quality = next_q;
-                    }
-                    let _ = self.cmd_tx.send(UiCommand::SendControl {
-                        peer_id: peer_id.clone(),
-                        msg: P2pControlMessage::SetQuality(next_q),
-                    });
-                }
-
-                if permissions.allow_input {
-                    let input_label = if input_enabled {
-                        ar("🖱 التحكم: مفعّل")
+                let toggle_menu = |ui: &mut egui::Ui, next_menu: &mut Option<ToolbarMenu>, menu: ToolbarMenu, label: String| {
+                    let active = *next_menu == Some(menu);
+                    let btn = egui::Button::new(label).fill(if active {
+                        egui::Color32::from_rgba_unmultiplied(239, 68, 59, 45)
                     } else {
-                        ar("🖱 التحكم: معطّل")
-                    };
-                    if ui.button(input_label).clicked() {
-                        if let Some(s) = self.sessions.get_mut(&peer_id) {
-                            s.viewer_input_enabled = !s.viewer_input_enabled;
-                            if !s.viewer_input_enabled {
-                                let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                    peer_id: peer_id.clone(),
-                                    msg: P2pControlMessage::Input(InputEvent::ReleaseAllKeys),
-                                });
-                            }
-                        }
-                    }
-
-                    if permissions.allow_system_control {
-                        if ui.button("⌨ Ctrl+Alt+Del").clicked() {
-                            let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                peer_id: peer_id.clone(),
-                                msg: P2pControlMessage::CtrlAltDel,
-                            });
-                        }
-                        if ui.button(ar("🔒 قفل الجلسة")).clicked() {
-                            let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                peer_id: peer_id.clone(),
-                                msg: P2pControlMessage::LockSession,
-                            });
-                        }
-                        let priv_label = if privacy_mode {
-                            ar("🕶 إلغاء حجب الشاشة")
-                        } else {
-                            ar("🕶 حجب الشاشة")
-                        };
-                        if ui.button(priv_label).clicked() {
-                            let next = !privacy_mode;
-                            if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                s.privacy_mode = next;
-                            }
-                            let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                peer_id: peer_id.clone(),
-                                msg: P2pControlMessage::SetPrivacyMode(next),
-                            });
-                        }
-                    }
-                } else {
-                    ui.label(ar("👁 مشاهدة فقط"));
-                }
-
-                if ui.button(ar("🖥 تبديل الشاشة")).clicked() {
-                    let _ = self.cmd_tx.send(UiCommand::SendControl {
-                        peer_id: peer_id.clone(),
-                        msg: P2pControlMessage::SwitchMonitor,
+                        ui.visuals().widgets.inactive.bg_fill
                     });
-                }
-
-                if ui.button(ar("📸 لقطة شاشة")).clicked() {
-                    take_screenshot = true;
-                }
-
-                let rec_label = if is_recording {
-                    ar("⏹ إيقاف التسجيل")
-                } else {
-                    ar("⏺ تسجيل")
+                    if ui.add(btn).clicked() {
+                        tracing::info!(?menu, "CLICK: toolbar menu");
+                        *next_menu = if active { None } else { Some(menu) };
+                        tracing::info!(?menu, "DONE: toolbar menu");
+                    }
                 };
-                if ui.button(rec_label).clicked() {
-                    let next_rec = !is_recording;
-                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                        s.is_recording = next_rec;
-                    }
-                    let _ = self.cmd_tx.send(UiCommand::ToggleRecording {
-                        peer_id: peer_id.clone(),
-                        enable: next_rec,
-                    });
-                }
 
-                let wb_label = if whiteboard_active {
-                    ar("✏ إيقاف اللوح")
-                } else {
-                    ar("✏ اللوح الأبيض")
-                };
-                if ui.button(wb_label).clicked() {
-                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                        s.whiteboard_active = !s.whiteboard_active;
-                    }
-                }
-                if whiteboard_active && ui.button(ar("🗑 مسح اللوح")).clicked() {
-                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                        s.whiteboard_strokes.clear();
-                    }
-                    let _ = self.cmd_tx.send(UiCommand::SendControl {
-                        peer_id: peer_id.clone(),
-                        msg: P2pControlMessage::WhiteboardClear,
-                    });
-                }
+                // 1. Monitor Switcher ([1])
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Monitor, format!("[{active_monitor}]"));
 
-                if permissions.allow_audio {
-                    let audio_label = if audio_muted {
-                        ar("🔇 الصوت: مكتوم")
-                    } else {
-                        ar("🔊 الصوت: مفعّل")
-                    };
-                    if ui.button(audio_label).clicked() {
-                        let next_m = !audio_muted;
-                        if let Some(s) = self.sessions.get_mut(&peer_id) {
-                            s.audio_muted = next_m;
-                        }
-                        let _ = self.cmd_tx.send(UiCommand::SendControl {
-                            peer_id: peer_id.clone(),
-                            msg: P2pControlMessage::SetAudioMuted(next_m),
-                        });
-                    }
-                }
-
-                if permissions.allow_file_transfer && ui.button(ar("📁 مدير الملفات")).clicked()
-                {
+                // 2. File Transfer
+                if permissions.allow_file_transfer && ui.button(ar("الملفات")).clicked() {
+                    tracing::info!("CLICK: الملفات");
+                    next_toolbar_menu = None;
                     if let Some(s) = self.sessions.get_mut(&peer_id) {
                         s.show_file_transfer_modal = !show_file_transfer_modal;
                     }
@@ -2002,99 +1904,73 @@ impl DeskLinkApp {
                             msg: P2pControlMessage::ListDirRequest { path: remote_dir },
                         });
                     }
+                    tracing::info!("DONE: الملفات");
+                }
+
+                // 3. Actions Menu
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Actions, ar("إجراءات"));
+
+                // 4. Keyboard Layout & Input Menu
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Keyboard, ar("لوحة المفاتيح"));
+
+                // 5. Display Settings Menu
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Display, ar("العرض"));
+
+                // 6. Permissions & Privacy Menu
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Permissions, ar("الصلاحيات"));
+
+                // 7. Whiteboard Menu
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Whiteboard, ar("اللوح"));
+
+                // 8. Record Button
+                let rec_btn = egui::Button::new(if is_recording {
+                    egui::RichText::new(ar("● إيقاف التسجيل")).color(ANYDESK_RED)
+                } else {
+                    egui::RichText::new(ar("تسجيل"))
+                });
+                if ui.add(rec_btn).clicked() {
+                    tracing::info!("CLICK: تسجيل");
+                    next_toolbar_menu = None;
+                    let next_rec = !is_recording;
+                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                        s.is_recording = next_rec;
+                    }
+                    let _ = self.cmd_tx.send(UiCommand::ToggleRecording {
+                        peer_id: peer_id.clone(),
+                        enable: next_rec,
+                    });
+                    tracing::info!("DONE: تسجيل");
                 }
             }
 
             let chat_label = if unread_chat_count > 0 {
-                format!("{} ({})", ar("💬 الدردشة"), unread_chat_count)
+                ar(&format!("الدردشة ({unread_chat_count})"))
             } else {
-                ar("💬 الدردشة")
+                ar("الدردشة")
             };
             if ui.button(chat_label).clicked() {
+                tracing::info!("CLICK: الدردشة");
                 if let Some(s) = self.sessions.get_mut(&peer_id) {
                     s.show_chat_panel = !s.show_chat_panel;
                     if s.show_chat_panel {
                         s.unread_chat_count = 0;
                     }
                 }
+                tracing::info!("DONE: الدردشة");
             }
 
-            if permissions.allow_clipboard && ui.button(ar("📋 الحافظة")).clicked() {
+            if permissions.allow_clipboard && ui.button(ar("الحافظة")).clicked() {
+                tracing::info!("CLICK: الحافظة");
                 if let Some(s) = self.sessions.get_mut(&peer_id) {
                     s.show_clipboard_modal = !s.show_clipboard_modal;
                 }
+                tracing::info!("DONE: الحافظة");
             }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let disc_btn = egui::Button::new(
-                    egui::RichText::new(ar("قطع الاتصال")).color(egui::Color32::WHITE),
-                )
-                .fill(ANYDESK_RED);
-                if ui.add(disc_btn).clicked() {
-                    let _ = self.cmd_tx.send(UiCommand::SendControl {
-                        peer_id: peer_id.clone(),
-                        msg: P2pControlMessage::Input(InputEvent::ReleaseAllKeys),
-                    });
-                    let _ = self.cmd_tx.send(UiCommand::DisconnectSession(peer_id.clone()));
-                }
-            });
         });
 
-        if take_screenshot {
-            self.save_local_screenshot(&peer_id);
-        }
+        self.active_toolbar_menu = next_toolbar_menu;
 
         ui.separator();
-
-        if show_chat_panel {
-            egui::SidePanel::right(format!("chat_panel_{}", peer_id.as_str()))
-                .resizable(true)
-                .default_width(270.0)
-                .show_inside(ui, |ui| {
-                    ui.heading(ar("💬 الدردشة النصية"));
-                    ui.separator();
-
-                    if let Some(sess) = self.sessions.get_mut(&peer_id) {
-                        egui::ScrollArea::vertical()
-                            .stick_to_bottom(true)
-                            .max_height(ui.available_height() - 48.0)
-                            .show(ui, |ui| {
-                                for entry in &sess.chat_history {
-                                    if entry.is_self {
-                                        ui.colored_label(
-                                            ANYDESK_RED,
-                                            ar(&format!("أنت: {}", entry.text)),
-                                        );
-                                    } else {
-                                        ui.label(ar(&format!("{}: {}", entry.sender, entry.text)));
-                                    }
-                                }
-                            });
-
-                        ui.separator();
-                        ui.horizontal(|ui| {
-                            let resp = ui.text_edit_singleline(&mut sess.chat_input);
-                            let enter_pressed =
-                                resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            if (ui.button(ar("إرسال")).clicked() || enter_pressed)
-                                && !sess.chat_input.trim().is_empty()
-                            {
-                                let text = sess.chat_input.trim().to_string();
-                                sess.chat_input.clear();
-                                sess.chat_history.push(ChatEntry {
-                                    sender: "أنت".into(),
-                                    text: text.clone(),
-                                    is_self: true,
-                                });
-                                let _ = self.cmd_tx.send(UiCommand::SendChat {
-                                    to: peer_id.clone(),
-                                    text,
-                                });
-                            }
-                        });
-                    }
-                });
-        }
 
         if role == SessionRole::Host {
             if privacy_mode {
@@ -2138,12 +2014,21 @@ impl DeskLinkApp {
 
         let tex_size = tex.size_vec2();
         let allow_input = permissions.allow_input && input_enabled;
+        mark_ui_stage(42);
 
         match scale_mode {
             ScaleMode::Fit => {
                 let avail = ui.available_size();
                 let scale = (avail.x / tex_size.x).min(avail.y / tex_size.y).max(0.01);
-                self.render_viewer_canvas(ui, ctx, &peer_id, &tex, tex_size * scale, allow_input);
+                let draw_size = tex_size * scale;
+                ui.vertical_centered(|ui| {
+                    ui.add_space(((avail.y - draw_size.y) * 0.5).max(0.0));
+                    self.render_viewer_canvas(ui, ctx, &peer_id, &tex, draw_size, allow_input);
+                });
+            }
+            ScaleMode::Stretch => {
+                let avail = ui.available_size();
+                self.render_viewer_canvas(ui, ctx, &peer_id, &tex, avail.max(egui::vec2(10.0, 10.0)), allow_input);
             }
             ScaleMode::Original => {
                 egui::ScrollArea::both().show(ui, |ui| {
@@ -2162,7 +2047,22 @@ impl DeskLinkApp {
         draw_size: egui::Vec2,
         allow_input: bool,
     ) {
-        let (rect, response) = ui.allocate_exact_size(draw_size, egui::Sense::click_and_drag());
+        mark_ui_stage(43);
+        let (rect, response) = ui.allocate_exact_size(
+            draw_size,
+            egui::Sense::click_and_drag().union(egui::Sense::focusable_noninteractive()),
+        );
+        if allow_input
+            && self.active_toolbar_menu.is_none()
+            && !ctx.memory(|m| m.any_popup_open())
+            && (response.clicked()
+                || response.clicked_by(egui::PointerButton::Secondary)
+                || response.drag_started()
+                || (response.hovered() && ctx.input(|i| i.pointer.any_pressed())))
+        {
+            response.request_focus();
+        }
+        mark_ui_stage(44);
         ui.painter().image(
             tex.id(),
             rect,
@@ -2262,8 +2162,17 @@ impl DeskLinkApp {
             }
         }
 
-        if allow_input && !whiteboard_active {
+        let modal_blocking_input = self.sessions.get(peer_id).map(|s| {
+            s.show_file_transfer_modal || s.show_clipboard_modal || s.show_chat_panel
+        }).unwrap_or(false);
+        if allow_input
+            && !whiteboard_active
+            && self.active_toolbar_menu.is_none()
+            && !modal_blocking_input
+        {
+            mark_ui_stage(45);
             self.forward_viewer_input(ctx, peer_id, rect, &response);
+            mark_ui_stage(48);
         }
     }
 
@@ -2382,27 +2291,24 @@ impl DeskLinkApp {
                             egui::RichText::new(ar(btn_text)).color(egui::Color32::WHITE),
                         )
                         .fill(STATUS_GREEN);
-                        if ui.add(install_btn).clicked() {
-                            match install_with_options(
-                                self.install_desktop_shortcut,
-                                self.install_start_menu_shortcut,
-                                self.install_autostart,
-                                self.install_firewall,
-                            ) {
-                                Ok(dest) => {
-                                    self.storage.auto_start = self.install_autostart;
-                                    let _ = self.storage.apply_windows_autostart();
-                                    self.storage.save();
-                                    self.status_banner = Some(format!(
-                                        "تم التثبيت بنجاح في: {}",
-                                        dest.display()
-                                    ));
-                                    self.show_install_modal = false;
-                                }
-                                Err(err) => {
-                                    self.status_banner = Some(err);
-                                }
-                            }
+                        if ui.add_enabled(self.install_rx.is_none(), install_btn).clicked() {
+                            self.storage.auto_start = self.install_autostart;
+                            let _ = self.storage.apply_windows_autostart();
+                            self.storage.save();
+                            let d_sc = self.install_desktop_shortcut;
+                            let s_sc = self.install_start_menu_shortcut;
+                            let auto_s = self.install_autostart;
+                            let fw = self.install_firewall;
+                            let (tx, rx) = mpsc::channel();
+                            self.install_rx = Some(rx);
+                            let ctx_inst = ctx.clone();
+                            std::thread::spawn(move || {
+                                let res = install_with_options(d_sc, s_sc, auto_s, fw)
+                                    .map(|dest| format!("تم التثبيت بنجاح في: {}", dest.display()));
+                                let _ = tx.send(res);
+                                ctx_inst.request_repaint();
+                            });
+                            self.status_banner = Some("جاري التثبيت...".into());
                         }
 
                         if installed {
@@ -2411,18 +2317,20 @@ impl DeskLinkApp {
                                     .color(egui::Color32::WHITE),
                             )
                             .fill(ANYDESK_RED);
-                            if ui.add(rm_btn).clicked() {
-                                match uninstall_from_local_appdata() {
-                                    Ok(()) => {
-                                        self.storage.auto_start = false;
-                                        let _ = self.storage.apply_windows_autostart();
-                                        self.storage.save();
-                                        self.status_banner =
-                                            Some("تمت إزالة التثبيت والاختصارات بنجاح".into());
-                                        self.show_install_modal = false;
-                                    }
-                                    Err(err) => self.status_banner = Some(err),
-                                }
+                            if ui.add_enabled(self.install_rx.is_none(), rm_btn).clicked() {
+                                self.storage.auto_start = false;
+                                let _ = self.storage.apply_windows_autostart();
+                                self.storage.save();
+                                let (tx, rx) = mpsc::channel();
+                                self.install_rx = Some(rx);
+                                let ctx_uninst = ctx.clone();
+                                std::thread::spawn(move || {
+                                    let res = uninstall_from_local_appdata()
+                                        .map(|()| "تمت إزالة التثبيت والاختصارات بنجاح".to_string());
+                                    let _ = tx.send(res);
+                                    ctx_uninst.request_repaint();
+                                });
+                                self.status_banner = Some("جاري إزالة التثبيت...".into());
                             }
                         }
                     });
@@ -2545,31 +2453,122 @@ impl DeskLinkApp {
             }
         }
 
+        // 4b. Professional Waiting / Connecting Dialog
+        if let Some(target) = self.connecting_target.clone() {
+            let mut cancel = false;
+            egui::Window::new(ar("جاري الاتصال"))
+                .title_bar(false)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(360.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    egui::Frame::none()
+                        .fill(ANYDESK_RED)
+                        .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.strong(
+                                egui::RichText::new(ar("جاري تأسيس الاتصال"))
+                                    .color(egui::Color32::WHITE)
+                                    .size(15.0),
+                            );
+                        });
+                    ui.add_space(14.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new(target.formatted())
+                                .size(26.0)
+                                .strong()
+                                .color(ANYDESK_RED),
+                        );
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(40.0);
+                            ui.spinner();
+                            ui.add_space(8.0);
+                            ui.label(ar("بانتظار موافقة الجهاز البعيد..."));
+                        });
+                        ui.add_space(16.0);
+                        let cancel_btn = egui::Button::new(
+                            egui::RichText::new(ar("إلغاء الاتصال"))
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(ANYDESK_RED)
+                        .min_size(egui::vec2(130.0, 30.0));
+                        if ui.add(cancel_btn).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    ui.add_space(6.0);
+                });
+            if cancel {
+                self.connecting_target = None;
+                self.status_banner = Some("تم إلغاء طلب الاتصال".into());
+            }
+        }
+
         // 5. Incoming ConnectRequest dialog with Permission Profiles
         if let Some(mut req) = self.pending_request.take() {
             let mut keep_open = true;
             let mut decision: Option<bool> = None;
 
             egui::Window::new(ar("طلب اتصال وارد"))
+                .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
+                .default_width(410.0)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.label(ar(&format!("الجهاز الطالب: {}", req.caller_name)));
-                    ui.label(
-                        egui::RichText::new(req.from.formatted())
-                            .size(20.0)
-                            .color(ANYDESK_RED)
-                            .strong(),
-                    );
-                    ui.add_space(6.0);
+                    egui::Frame::none()
+                        .fill(ANYDESK_RED)
+                        .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.strong(
+                                    egui::RichText::new(ar("طلب اتصال وارد"))
+                                        .color(egui::Color32::WHITE)
+                                        .size(15.0),
+                                );
+                            });
+                        });
 
+                    ui.add_space(10.0);
+                    egui::Frame::none()
+                        .fill(if self.storage.dark_mode {
+                            egui::Color32::from_rgb(42, 44, 52)
+                        } else {
+                            egui::Color32::from_rgb(246, 247, 250)
+                        })
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            egui::Color32::from_rgb(220, 222, 228),
+                        ))
+                        .rounding(egui::Rounding::same(4.0))
+                        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.strong(&req.caller_name);
+                                    ui.label(
+                                        egui::RichText::new(req.from.formatted())
+                                            .size(22.0)
+                                            .color(ANYDESK_RED)
+                                            .strong(),
+                                    );
+                                });
+                            });
+                        });
+
+                    ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         ui.label(ar("ملف الصلاحيات:"));
                         for (prof, lbl) in [
+                            (PermissionProfile::FullAccess, "وصول كامل"),
                             (PermissionProfile::Default, "افتراضي"),
                             (PermissionProfile::ScreenSharing, "مشاهدة فقط"),
-                            (PermissionProfile::FullAccess, "وصول كامل"),
                         ] {
                             if ui
                                 .selectable_label(req.profile == prof, ar(lbl))
@@ -2599,17 +2598,27 @@ impl DeskLinkApp {
                         &mut req.permissions.allow_system_control,
                         ar("السماح بقفل الشاشة وإعادة التشغيل وحجبها"),
                     );
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         let accept_btn = egui::Button::new(
-                            egui::RichText::new(ar("قبول")).color(egui::Color32::WHITE),
+                            egui::RichText::new(ar("قبول"))
+                                .color(egui::Color32::WHITE)
+                                .strong(),
                         )
-                        .fill(STATUS_GREEN);
+                        .fill(STATUS_GREEN)
+                        .min_size(egui::vec2(120.0, 32.0));
                         if ui.add(accept_btn).clicked() {
                             decision = Some(true);
                             keep_open = false;
                         }
-                        if ui.button(ar("رفض")).clicked() {
+                        let reject_btn = egui::Button::new(
+                            egui::RichText::new(ar("رفض"))
+                                .color(egui::Color32::WHITE)
+                                .strong(),
+                        )
+                        .fill(ANYDESK_RED)
+                        .min_size(egui::vec2(100.0, 32.0));
+                        if ui.add(reject_btn).clicked() {
                             decision = Some(false);
                             keep_open = false;
                         }
@@ -2672,6 +2681,56 @@ impl DeskLinkApp {
 
         let mut refresh_local = false;
         if let Some(sess) = self.sessions.get_mut(&active_peer) {
+            if sess.show_chat_panel {
+                let mut open = true;
+                egui::Window::new(ar("💬 الدردشة النصية"))
+                    .open(&mut open)
+                    .default_size([280.0, 360.0])
+                    .resizable(true)
+                    .show(ctx, |ui| {
+                        egui::ScrollArea::vertical()
+                            .stick_to_bottom(true)
+                            .max_height(ui.available_height() - 48.0)
+                            .show(ui, |ui| {
+                                for entry in &sess.chat_history {
+                                    if entry.is_self {
+                                        ui.colored_label(
+                                            ANYDESK_RED,
+                                            ar(&format!("أنت: {}", entry.text)),
+                                        );
+                                    } else {
+                                        ui.label(ar(&format!("{}: {}", entry.sender, entry.text)));
+                                    }
+                                }
+                            });
+
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            let resp = ui.text_edit_singleline(&mut sess.chat_input);
+                            let enter_pressed =
+                                resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if (ui.button(ar("إرسال")).clicked() || enter_pressed)
+                                && !sess.chat_input.trim().is_empty()
+                            {
+                                let text = sess.chat_input.trim().to_string();
+                                sess.chat_input.clear();
+                                sess.chat_history.push(ChatEntry {
+                                    sender: "أنت".into(),
+                                    text: text.clone(),
+                                    is_self: true,
+                                });
+                                let _ = self.cmd_tx.send(UiCommand::SendChat {
+                                    to: active_peer.clone(),
+                                    text,
+                                });
+                            }
+                        });
+                    });
+                if !open {
+                    sess.show_chat_panel = false;
+                }
+            }
+
             if sess.show_clipboard_modal {
                 let mut open = true;
                 egui::Window::new(ar("📋 مزامنة الحافظة"))
@@ -2909,16 +2968,28 @@ impl DeskLinkApp {
         response: &egui::Response,
     ) {
         let to_norm = |pos: egui::Pos2| -> (f64, f64) {
-            let nx = ((pos.x - rect.min.x) / rect.width()).clamp(0.0, 1.0) as f64;
-            let ny = ((pos.y - rect.min.y) / rect.height()).clamp(0.0, 1.0) as f64;
+            let nx = ((pos.x - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 1.0) as f64;
+            let ny = ((pos.y - rect.min.y) / rect.height().max(1.0)).clamp(0.0, 1.0) as f64;
             (nx, ny)
         };
 
-        if let Some(pos) = response.hover_pos() {
+        let pointer_pos = response
+            .hover_pos()
+            .or_else(|| response.interact_pointer_pos());
+        if let Some(pos) = pointer_pos {
             let norm = to_norm(pos);
             if let Some(sess) = self.sessions.get_mut(peer_id) {
-                if sess.last_pointer_norm != Some(norm) {
+                let moved_enough = match sess.last_pointer_norm {
+                    Some((px, py)) => {
+                        ((px - norm.0).abs() >= 0.0015 || (py - norm.1).abs() >= 0.0015)
+                            && sess.last_mouse_move_at.elapsed() >= Duration::from_millis(12)
+                    }
+                    None => true,
+                };
+                if moved_enough {
                     sess.last_pointer_norm = Some(norm);
+                    sess.last_mouse_move_at = Instant::now();
+                    sess.tx_input_count = sess.tx_input_count.saturating_add(1);
                     let _ = self.cmd_tx.send(UiCommand::SendControl {
                         peer_id: peer_id.clone(),
                         msg: P2pControlMessage::Input(InputEvent::MouseMove {
@@ -2930,6 +3001,16 @@ impl DeskLinkApp {
             }
         }
 
+        mark_ui_stage(46);
+        let other_widget_focused = ctx.memory(|m| m.focused().is_some_and(|id| id != response.id));
+        let has_focus = response.has_focus();
+        let is_hovered = response.hovered();
+        let allow_clipboard = self
+            .sessions
+            .get(peer_id)
+            .map(|s| s.permissions.allow_clipboard)
+            .unwrap_or(false);
+        let mut sent_input_events: u64 = 0;
         ctx.input(|input| {
             let modifiers = Modifiers {
                 ctrl: input.modifiers.ctrl,
@@ -2945,7 +3026,7 @@ impl DeskLinkApp {
                         button,
                         pressed,
                         ..
-                    } if rect.contains(*pos) => {
+                    } if rect.contains(*pos) || (!*pressed && has_focus) => {
                         let (x, y) = to_norm(*pos);
                         let btn = match button {
                             egui::PointerButton::Primary => MouseButton::Left,
@@ -2958,12 +3039,15 @@ impl DeskLinkApp {
                         } else {
                             InputEvent::MouseUp { x, y, button: btn }
                         };
+                        tracing::debug!(?msg, "Viewer sending mouse button");
+                        sent_input_events += 1;
                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                             peer_id: peer_id.clone(),
                             msg: P2pControlMessage::Input(msg),
                         });
                     }
-                    egui::Event::MouseWheel { delta, .. } if response.hovered() => {
+                    egui::Event::MouseWheel { delta, .. } if is_hovered => {
+                        sent_input_events += 1;
                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                             peer_id: peer_id.clone(),
                             msg: P2pControlMessage::Input(InputEvent::MouseWheel {
@@ -2972,13 +3056,92 @@ impl DeskLinkApp {
                             }),
                         });
                     }
+                    egui::Event::Copy if !other_widget_focused => {
+                        let ctrl_mods = Modifiers {
+                            ctrl: true,
+                            alt: false,
+                            shift: false,
+                            meta: false,
+                        };
+                        tracing::info!("Viewer forwarding Ctrl+C (Event::Copy)");
+                        sent_input_events += 2;
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::Input(InputEvent::KeyDown {
+                                key: "c".into(),
+                                modifiers: ctrl_mods,
+                            }),
+                        });
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::Input(InputEvent::KeyUp {
+                                key: "c".into(),
+                                modifiers: ctrl_mods,
+                            }),
+                        });
+                    }
+                    egui::Event::Cut if !other_widget_focused => {
+                        let ctrl_mods = Modifiers {
+                            ctrl: true,
+                            alt: false,
+                            shift: false,
+                            meta: false,
+                        };
+                        tracing::info!("Viewer forwarding Ctrl+X (Event::Cut)");
+                        sent_input_events += 2;
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::Input(InputEvent::KeyDown {
+                                key: "x".into(),
+                                modifiers: ctrl_mods,
+                            }),
+                        });
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::Input(InputEvent::KeyUp {
+                                key: "x".into(),
+                                modifiers: ctrl_mods,
+                            }),
+                        });
+                    }
+                    egui::Event::Paste(text) if !other_widget_focused => {
+                        if allow_clipboard && !text.is_empty() {
+                            let _ = self.cmd_tx.send(UiCommand::SendClipboard {
+                                to: peer_id.clone(),
+                                text: text.clone(),
+                            });
+                        }
+                        let ctrl_mods = Modifiers {
+                            ctrl: true,
+                            alt: false,
+                            shift: false,
+                            meta: false,
+                        };
+                        tracing::info!("Viewer forwarding Ctrl+V (Event::Paste)");
+                        sent_input_events += 2;
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::Input(InputEvent::KeyDown {
+                                key: "v".into(),
+                                modifiers: ctrl_mods,
+                            }),
+                        });
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::Input(InputEvent::KeyUp {
+                                key: "v".into(),
+                                modifiers: ctrl_mods,
+                            }),
+                        });
+                    }
                     egui::Event::Key {
                         key,
                         pressed,
                         repeat,
                         ..
-                    } if !repeat => {
+                    } if !repeat && !other_widget_focused => {
                         if let Some(name) = egui_key_name(*key) {
+                            tracing::info!(?key, pressed, %name, "Viewer queuing keyboard event");
                             let msg = if *pressed {
                                 InputEvent::KeyDown {
                                     key: name,
@@ -2990,9 +3153,31 @@ impl DeskLinkApp {
                                     modifiers,
                                 }
                             };
+                            sent_input_events += 1;
                             let _ = self.cmd_tx.send(UiCommand::SendControl {
                                 peer_id: peer_id.clone(),
                                 msg: P2pControlMessage::Input(msg),
+                            });
+                        }
+                    }
+                    egui::Event::Text(text) if !other_widget_focused => {
+                        for ch in text.chars().filter(|c| !c.is_control() && !c.is_ascii()) {
+                            let s = ch.to_string();
+                            tracing::info!(%s, "Viewer queuing unicode text event");
+                            sent_input_events += 2;
+                            let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                peer_id: peer_id.clone(),
+                                msg: P2pControlMessage::Input(InputEvent::KeyDown {
+                                    key: s.clone(),
+                                    modifiers: Modifiers::default(),
+                                }),
+                            });
+                            let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                peer_id: peer_id.clone(),
+                                msg: P2pControlMessage::Input(InputEvent::KeyUp {
+                                    key: s,
+                                    modifiers: Modifiers::default(),
+                                }),
                             });
                         }
                     }
@@ -3000,23 +3185,420 @@ impl DeskLinkApp {
                 }
             }
         });
+        if sent_input_events > 0 {
+            if let Some(sess) = self.sessions.get_mut(peer_id) {
+                sess.tx_input_count = sess.tx_input_count.saturating_add(sent_input_events);
+            }
+        }
+    }
+
+    fn render_toolbar_menu_overlay(&mut self, ctx: &egui::Context) {
+        let Some(menu) = self.active_toolbar_menu else {
+            return;
+        };
+        let ActiveTab::Session(peer_id) = self.active_tab.clone() else {
+            self.active_toolbar_menu = None;
+            return;
+        };
+        let Some((
+            permissions,
+            input_enabled,
+            scale_mode,
+            stream_quality,
+            audio_muted,
+            privacy_mode,
+            whiteboard_active,
+            keyboard_layout,
+        )) = self.sessions.get(&peer_id).map(|s| {
+            (
+                s.permissions.clone(),
+                s.viewer_input_enabled,
+                s.scale_mode,
+                s.stream_quality,
+                s.audio_muted,
+                s.privacy_mode,
+                s.whiteboard_active,
+                s.keyboard_layout,
+            )
+        })
+        else {
+            self.active_toolbar_menu = None;
+            return;
+        };
+
+        let (bg, border) = if self.storage.dark_mode {
+            (
+                egui::Color32::from_rgb(36, 39, 46),
+                egui::Color32::from_rgb(72, 76, 88),
+            )
+        } else {
+            (
+                egui::Color32::from_rgb(255, 255, 255),
+                egui::Color32::from_rgb(215, 218, 224),
+            )
+        };
+
+        let mut close_menu = false;
+        let mut take_screenshot = false;
+
+        egui::Area::new(egui::Id::new("session_toolbar_menu"))
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 96.0])
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(bg)
+                    .stroke(egui::Stroke::new(1.0_f32, border))
+                    .rounding(egui::Rounding::same(8.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: egui::vec2(0.0, 4.0),
+                        blur: 14.0,
+                        spread: 0.0,
+                        color: egui::Color32::from_black_alpha(60),
+                    })
+                    .inner_margin(egui::Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.set_min_width(220.0);
+                        ui.horizontal(|ui| {
+                            if ui.small_button("×").clicked() {
+                                close_menu = true;
+                            }
+                            ui.add_space(6.0);
+                            let title = match menu {
+                                ToolbarMenu::Monitor => "تبديل الشاشة",
+                                ToolbarMenu::Actions => "إجراءات الجلسة",
+                                ToolbarMenu::Keyboard => "لوحة المفاتيح",
+                                ToolbarMenu::Display => "إعدادات العرض",
+                                ToolbarMenu::Permissions => "صلاحيات الجلسة",
+                                ToolbarMenu::Whiteboard => "اللوح الأبيض",
+                            };
+                            ui.strong(ar(title));
+                        });
+                        ui.separator();
+
+                        match menu {
+                            ToolbarMenu::Monitor => {
+                                if ui.button(ar("تبديل الشاشة التالية")).clicked() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.active_monitor =
+                                            if s.active_monitor >= 4 { 1 } else { s.active_monitor + 1 };
+                                    }
+                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                        peer_id: peer_id.clone(),
+                                        msg: P2pControlMessage::SwitchMonitor,
+                                    });
+                                    close_menu = true;
+                                }
+                            }
+                            ToolbarMenu::Actions => {
+                                if permissions.allow_input && permissions.allow_system_control {
+                                    if ui.button("Ctrl+Alt+Del").clicked() {
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::CtrlAltDel,
+                                        });
+                                        close_menu = true;
+                                    }
+                                    if ui.button(ar("قفل الجهاز البعيد")).clicked() {
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::LockSession,
+                                        });
+                                        close_menu = true;
+                                    }
+                                }
+                                if ui.button(ar("أخذ لقطة شاشة")).clicked() {
+                                    take_screenshot = true;
+                                    close_menu = true;
+                                }
+                                if permissions.allow_clipboard
+                                    && ui.button(ar("نافذة الحافظة")).clicked()
+                                {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.show_clipboard_modal = !s.show_clipboard_modal;
+                                    }
+                                    close_menu = true;
+                                }
+                            }
+                            ToolbarMenu::Keyboard => {
+                                for (mode, lbl) in [
+                                    (KeyboardLayoutMode::Translate, "ترجمة (Translate)"),
+                                    (KeyboardLayoutMode::Map1to1, "تطابق 1:1 (Map 1:1)"),
+                                    (KeyboardLayoutMode::Auto, "تلقائي (Auto)"),
+                                ] {
+                                    if ui.radio(keyboard_layout == mode, ar(lbl)).clicked() {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.keyboard_layout = mode;
+                                        }
+                                    }
+                                }
+                                ui.separator();
+                                if permissions.allow_input {
+                                    let mut enabled_mut = input_enabled;
+                                    if ui
+                                        .checkbox(
+                                            &mut enabled_mut,
+                                            ar("السماح بالتحكم بالماوس والكيبورد"),
+                                        )
+                                        .changed()
+                                    {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.viewer_input_enabled = enabled_mut;
+                                        }
+                                        if !enabled_mut {
+                                            let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                                peer_id: peer_id.clone(),
+                                                msg: P2pControlMessage::Input(
+                                                    InputEvent::ReleaseAllKeys,
+                                                ),
+                                            });
+                                        }
+                                    }
+                                    if ui.button(ar("إطلاق المفاتيح العالقة")).clicked() {
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::Input(
+                                                InputEvent::ReleaseAllKeys,
+                                            ),
+                                        });
+                                        close_menu = true;
+                                    }
+                                }
+                            }
+                            ToolbarMenu::Display => {
+                                ui.strong(ar("وضع العرض"));
+                                for (mode, lbl) in [
+                                    (ScaleMode::Fit, "ملاءمة الشاشة"),
+                                    (ScaleMode::Stretch, "ملء الإطار"),
+                                    (ScaleMode::Original, "الحجم الأصلي"),
+                                ] {
+                                    if ui.radio(scale_mode == mode, ar(lbl)).clicked() {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.scale_mode = mode;
+                                        }
+                                    }
+                                }
+                                let mut fs = self.fullscreen_session;
+                                if ui.checkbox(&mut fs, ar("ملء الشاشة")).changed() {
+                                    self.fullscreen_session = fs;
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fs));
+                                }
+                                ui.separator();
+                                ui.strong(ar("جودة البث"));
+                                for (q, lbl) in [
+                                    (StreamQuality::Fast, "سريع (Fast)"),
+                                    (StreamQuality::Balanced, "متوازن (Balanced)"),
+                                    (StreamQuality::HighQuality, "دقة عالية (High)"),
+                                ] {
+                                    if ui.radio(stream_quality == q, ar(lbl)).clicked() {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.stream_quality = q;
+                                        }
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::SetQuality(q),
+                                        });
+                                    }
+                                }
+                                ui.separator();
+                                if ui
+                                    .checkbox(
+                                        &mut self.storage.show_remote_cursor,
+                                        ar("إظهار مؤشر الماوس البعيد"),
+                                    )
+                                    .changed()
+                                {
+                                    self.storage.save();
+                                }
+                            }
+                            ToolbarMenu::Permissions => {
+                                ui.label(ar(&format!(
+                                    "التحكم: {}",
+                                    if permissions.allow_input { "مفعّل" } else { "معطّل" }
+                                )));
+                                ui.label(ar(&format!(
+                                    "الحافظة: {}",
+                                    if permissions.allow_clipboard { "مفعّل" } else { "معطّل" }
+                                )));
+                                ui.label(ar(&format!(
+                                    "نقل الملفات: {}",
+                                    if permissions.allow_file_transfer { "مفعّل" } else { "معطّل" }
+                                )));
+                                ui.label(ar(&format!(
+                                    "الصوت: {}",
+                                    if permissions.allow_audio { "مفعّل" } else { "معطّل" }
+                                )));
+                                if permissions.allow_audio {
+                                    ui.separator();
+                                    let mut muted = audio_muted;
+                                    if ui
+                                        .checkbox(&mut muted, ar("كتم صوت الجهاز البعيد"))
+                                        .changed()
+                                    {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.audio_muted = muted;
+                                        }
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::SetAudioMuted(muted),
+                                        });
+                                    }
+                                }
+                                if permissions.allow_input && permissions.allow_system_control {
+                                    let mut priv_m = privacy_mode;
+                                    if ui
+                                        .checkbox(&mut priv_m, ar("حجب الشاشة البعيدة"))
+                                        .changed()
+                                    {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.privacy_mode = priv_m;
+                                        }
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::SetPrivacyMode(priv_m),
+                                        });
+                                    }
+                                }
+                            }
+                            ToolbarMenu::Whiteboard => {
+                                let mut wb = whiteboard_active;
+                                if ui.checkbox(&mut wb, ar("تفعيل اللوح الأبيض")).changed() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.whiteboard_active = wb;
+                                    }
+                                }
+                                if ui.button(ar("مسح الرسومات")).clicked() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.whiteboard_strokes.clear();
+                                    }
+                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                        peer_id: peer_id.clone(),
+                                        msg: P2pControlMessage::WhiteboardClear,
+                                    });
+                                    close_menu = true;
+                                }
+                            }
+                        }
+                    });
+            });
+
+        if close_menu {
+            self.active_toolbar_menu = None;
+        }
+    }
+
+    fn render_toast(&mut self, ctx: &egui::Context) {
+        if self.status_banner != self.last_seen_banner {
+            self.last_seen_banner = self.status_banner.clone();
+            self.status_banner_at = self.status_banner.as_ref().map(|_| Instant::now());
+        }
+
+        let Some(msg) = self.status_banner.clone() else {
+            return;
+        };
+
+        if let Some(at) = self.status_banner_at {
+            if at.elapsed() >= Duration::from_millis(3500) {
+                self.status_banner = None;
+                self.status_banner_at = None;
+                self.last_seen_banner = None;
+                return;
+            }
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+
+        let (bg, border, fg) = if self.storage.dark_mode {
+            (
+                egui::Color32::from_rgb(42, 45, 54),
+                egui::Color32::from_rgb(239, 68, 59),
+                egui::Color32::from_rgb(244, 245, 248),
+            )
+        } else {
+            (
+                egui::Color32::from_rgb(255, 250, 249),
+                egui::Color32::from_rgb(239, 68, 59),
+                egui::Color32::from_rgb(38, 40, 46),
+            )
+        };
+
+        let mut close_clicked = false;
+        egui::Area::new(egui::Id::new("desklink_toast"))
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -24.0])
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(bg)
+                    .stroke(egui::Stroke::new(1.25_f32, border))
+                    .rounding(egui::Rounding::same(8.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: egui::vec2(0.0, 4.0),
+                        blur: 12.0,
+                        spread: 0.0,
+                        color: egui::Color32::from_black_alpha(45),
+                    })
+                    .inner_margin(egui::Margin::symmetric(16.0, 10.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("×").size(15.0).color(ANYDESK_RED),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
+                                close_clicked = true;
+                            }
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new(ar(&msg)).size(14.0).color(fg));
+                        });
+                    });
+            });
+
+        if close_clicked {
+            self.status_banner = None;
+            self.status_banner_at = None;
+            self.last_seen_banner = None;
+        }
     }
 }
 
 impl eframe::App for DeskLinkApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let frame_start = Instant::now();
+        let warn_slow = |section: &str, t: Instant| {
+            let ms = t.elapsed().as_millis();
+            if ms > 20 {
+                tracing::warn!(section, ms, "UI update section exceeded 20ms");
+            }
+        };
+
+        let t = Instant::now();
+        mark_ui_stage(1);
         self.drain_backend_events(ctx);
+        warn_slow("drain_backend_events", t);
+
+        let t = Instant::now();
+        mark_ui_stage(2);
         self.poll_auto_clipboard();
+        warn_slow("poll_auto_clipboard", t);
 
         if self.compact_mode {
+            mark_ui_stage(3);
             egui::CentralPanel::default().show(ctx, |ui| {
                 self.render_compact_bar(ui, ctx);
             });
             self.render_modals(ctx);
+            self.render_toast(ctx);
+            mark_ui_stage(8);
+            warn_slow("compact_frame", frame_start);
             return;
         }
 
+        let t = Instant::now();
+        mark_ui_stage(3);
         self.render_anydesk_chrome(ctx);
+        warn_slow("render_anydesk_chrome", t);
 
         let body_bg = if self.storage.dark_mode {
             egui::Color32::from_rgb(24, 26, 31)
@@ -3024,6 +3606,13 @@ impl eframe::App for DeskLinkApp {
             egui::Color32::from_rgb(252, 252, 253)
         };
 
+        let t = Instant::now();
+        mark_ui_stage(4);
+        let tab_name = match &self.active_tab {
+            ActiveTab::Home => "central_home",
+            ActiveTab::Settings => "central_settings",
+            ActiveTab::Session(_) => "central_session",
+        };
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
@@ -3055,8 +3644,29 @@ impl eframe::App for DeskLinkApp {
                 ),
                 ActiveTab::Session(peer_id) => self.render_session_tab(ui, ctx, peer_id),
             });
+        warn_slow(tab_name, t);
 
+        let t = Instant::now();
+        mark_ui_stage(5);
         self.render_modals(ctx);
+        warn_slow("render_modals", t);
+
+        let t = Instant::now();
+        mark_ui_stage(6);
+        self.render_toolbar_menu_overlay(ctx);
+        warn_slow("render_toolbar_menu", t);
+
+        let t = Instant::now();
+        mark_ui_stage(7);
+        self.render_toast(ctx);
+        warn_slow("render_toast", t);
+
+        mark_ui_stage(8);
+
+        let elapsed = frame_start.elapsed();
+        if elapsed > Duration::from_millis(100) {
+            tracing::warn!(ms = elapsed.as_millis(), "UI frame took >100ms");
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -3146,11 +3756,30 @@ fn install_with_options(
                     .output();
             }
         }
+
+        // Register in Windows Settings -> Apps & Features (Add/Remove Programs)
+        let uninst_cmd = format!("\"{dest_s}\" --uninstall");
+        let reg_ps = format!(
+            "$k = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DeskLink'; \
+             New-Item -Path $k -Force | Out-Null; \
+             Set-ItemProperty -Path $k -Name 'DisplayName' -Value 'DeskLink'; \
+             Set-ItemProperty -Path $k -Name 'DisplayVersion' -Value '{}'; \
+             Set-ItemProperty -Path $k -Name 'Publisher' -Value 'DeskLink'; \
+             Set-ItemProperty -Path $k -Name 'DisplayIcon' -Value '{dest_s},0'; \
+             Set-ItemProperty -Path $k -Name 'UninstallString' -Value '{uninst_cmd}'; \
+             Set-ItemProperty -Path $k -Name 'NoModify' -Type DWord -Value 1; \
+             Set-ItemProperty -Path $k -Name 'NoRepair' -Type DWord -Value 1",
+            env!("CARGO_PKG_VERSION")
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &reg_ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
     }
     Ok(dest)
 }
 
-fn uninstall_from_local_appdata() -> Result<(), String> {
+pub fn uninstall_from_local_appdata() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -3158,7 +3787,9 @@ fn uninstall_from_local_appdata() -> Result<(), String> {
         let ps = "$d = [Environment]::GetFolderPath('Desktop') + '\\DeskLink.lnk'; \
                   $p = [Environment]::GetFolderPath('Programs') + '\\DeskLink.lnk'; \
                   if (Test-Path $d) { Remove-Item -Force $d }; \
-                  if (Test-Path $p) { Remove-Item -Force $p }";
+                  if (Test-Path $p) { Remove-Item -Force $p }; \
+                  Remove-Item -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DeskLink' -Force -ErrorAction SilentlyContinue; \
+                  Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'DeskLink' -ErrorAction SilentlyContinue";
         let _ = std::process::Command::new("powershell")
             .args(["-NoProfile", "-Command", ps])
             .creation_flags(CREATE_NO_WINDOW)
@@ -3224,6 +3855,17 @@ fn egui_key_name(key: egui::Key) -> Option<String> {
         egui::Key::End => "End",
         egui::Key::PageUp => "PageUp",
         egui::Key::PageDown => "PageDown",
+        egui::Key::Minus => "-",
+        egui::Key::Plus | egui::Key::Equals => "=",
+        egui::Key::Comma => ",",
+        egui::Key::Period => ".",
+        egui::Key::Slash => "/",
+        egui::Key::Backslash => "\\",
+        egui::Key::Semicolon => ";",
+        egui::Key::Quote => "'",
+        egui::Key::OpenBracket => "[",
+        egui::Key::CloseBracket => "]",
+        egui::Key::Backtick => "`",
         other => return Some(other.name().to_lowercase()),
     };
     Some(s.to_string())

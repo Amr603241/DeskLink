@@ -1,6 +1,6 @@
 use crate::audio::{spawn_audio_capture_thread, spawn_audio_playback_thread};
 use crate::capture::{encode_quality_flag, spawn_capture_thread};
-use crate::discovery::spawn_lan_discovery;
+use crate::discovery::{scan_lan_tcp_peers, spawn_lan_discovery};
 use crate::input_inject::{spawn_input_thread, InputCommand};
 use crate::recorder::SessionRecorder;
 use crate::wallpaper::WallpaperGuard;
@@ -73,6 +73,8 @@ pub enum UiCommand {
     },
     CheckForUpdates,
     RefreshPortForwarding,
+    RefreshPrinters,
+    RefreshAudioDevices,
     RespondFileConfirm {
         peer_id: DeviceId,
         transfer_id: u64,
@@ -106,6 +108,9 @@ pub enum UiCommand {
     ToggleRecording {
         peer_id: DeviceId,
         enable: bool,
+    },
+    SaveScreenshot {
+        peer_id: DeviceId,
     },
     DisconnectSession(DeviceId),
     DisconnectAll,
@@ -167,6 +172,7 @@ pub enum BackendEvent {
         peer_id: DeviceId,
         path: PathBuf,
     },
+    ScreenshotSaved(PathBuf),
     IncomingFileConfirm {
         peer_id: DeviceId,
         transfer_id: u64,
@@ -175,6 +181,8 @@ pub enum BackendEvent {
     },
     UpdateCheckResult(String),
     NetworkInfo(crate::port_forward::NetworkStatus),
+    PrintersListed(Vec<String>),
+    AudioDevicesListed(Vec<String>),
     RemoteDirListed {
         peer_id: DeviceId,
         path: String,
@@ -206,7 +214,11 @@ struct ActiveSession {
     remote_desc_set: bool,
     pending_ice: Vec<RTCIceCandidateInit>,
     control_tx: Option<tokio_mpsc::Sender<P2pControlMessage>>,
+    input_tx: Option<tokio_mpsc::Sender<P2pControlMessage>>,
+    input_open: Arc<AtomicBool>,
     recorder: Arc<TokioMutex<Option<SessionRecorder>>>,
+    recording_active: Arc<AtomicBool>,
+    screenshot_pending: Arc<AtomicBool>,
     audio_muted: Arc<AtomicBool>,
     _wallpaper_guard: Option<WallpaperGuard>,
     pending_file_confirms: Arc<TokioMutex<HashMap<u64, (String, Vec<Vec<u8>>, Option<bool>)>>>,
@@ -373,6 +385,26 @@ pub fn start_backend(
                         });
                         continue;
                     }
+                    UiCommand::RefreshPrinters => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let list = crate::storage::list_windows_printers();
+                            let _ = evt.send(BackendEvent::PrintersListed(list));
+                            ctx.request_repaint();
+                        });
+                        continue;
+                    }
+                    UiCommand::RefreshAudioDevices => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let list = crate::audio::list_audio_output_devices();
+                            let _ = evt.send(BackendEvent::AudioDevicesListed(list));
+                            ctx.request_repaint();
+                        });
+                        continue;
+                    }
                     _ => {}
                 }
 
@@ -459,7 +491,7 @@ async fn run_signaling_session(
 
     let mut my_id: Option<DeviceId> = None;
     let mut sessions: HashMap<DeviceId, ActiveSession> = HashMap::new();
-    let mut host_granted_permissions: HashMap<DeviceId, SessionPermissions> = HashMap::new();
+    let mut active_host_permissions: HashMap<DeviceId, SessionPermissions> = HashMap::new();
     let mut last_connect_attempt: Option<(DeviceId, Option<String>)> = None;
     let mut exit_reason = SessionExit::Dropped;
 
@@ -536,6 +568,24 @@ async fn run_signaling_session(
                             ctx.request_repaint();
                         });
                     }
+                    UiCommand::RefreshPrinters => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let list = crate::storage::list_windows_printers();
+                            let _ = evt.send(BackendEvent::PrintersListed(list));
+                            ctx.request_repaint();
+                        });
+                    }
+                    UiCommand::RefreshAudioDevices => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let list = crate::audio::list_audio_output_devices();
+                            let _ = evt.send(BackendEvent::AudioDevicesListed(list));
+                            ctx.request_repaint();
+                        });
+                    }
                     UiCommand::RespondFileConfirm {
                         peer_id,
                         transfer_id,
@@ -598,7 +648,7 @@ async fn run_signaling_session(
                             continue;
                         }
 
-                        host_granted_permissions.insert(caller.clone(), permissions.clone());
+                        active_host_permissions.insert(caller.clone(), permissions.clone());
                         let accept_msg = SignalMessage::ConnectAccept {
                             from: id,
                             to: caller,
@@ -633,8 +683,27 @@ async fn run_signaling_session(
                             if let P2pControlMessage::SetAudioMuted(muted) = msg {
                                 sess.audio_muted.store(muted, Ordering::Relaxed);
                             }
-                            if let Some(tx) = sess.control_tx.as_ref() {
-                                let _ = tx.try_send(msg);
+                            let target_tx = if matches!(msg, P2pControlMessage::Input(_)) {
+                                if !matches!(msg, P2pControlMessage::Input(common::InputEvent::MouseMove { .. })) {
+                                    tracing::info!(?msg, input_open = sess.input_open.load(Ordering::Relaxed), "Viewer queuing input");
+                                }
+                                if sess.input_open.load(Ordering::Relaxed) {
+                                    sess.input_tx.as_ref().or(sess.control_tx.as_ref())
+                                } else {
+                                    if sess.input_tx.is_some() {
+                                        warn!("input DataChannel not open; falling back to control DataChannel");
+                                    }
+                                    sess.control_tx.as_ref()
+                                }
+                            } else {
+                                sess.control_tx.as_ref()
+                            };
+                            if let Some(tx) = target_tx {
+                                if let Err(err) = tx.try_send(msg) {
+                                    warn!(%err, "Viewer control/input channel try_send failed (dropped)");
+                                }
+                            } else {
+                                warn!("Viewer control/input sender is None; dropping message");
                             }
                         }
                     }
@@ -655,7 +724,10 @@ async fn run_signaling_session(
                             if enable {
                                 if guard.is_none() {
                                     match SessionRecorder::start(peer_id.as_str(), &cfg.recording_dir) {
-                                        Ok(rec) => *guard = Some(rec),
+                                        Ok(rec) => {
+                                            *guard = Some(rec);
+                                            sess.recording_active.store(true, Ordering::Release);
+                                        }
                                         Err(err) => {
                                             emit(BackendEvent::ErrorMessage(format!(
                                                 "تعذر بدء التسجيل: {err}"
@@ -664,16 +736,24 @@ async fn run_signaling_session(
                                     }
                                 }
                             } else if let Some(rec) = guard.take() {
+                                sess.recording_active.store(false, Ordering::Release);
                                 let path = rec.finish();
                                 emit(BackendEvent::RecordingSaved { peer_id, path });
                             }
                         }
                     }
+                    UiCommand::SaveScreenshot { peer_id } => {
+                        if let Some(sess) = sessions.get(&peer_id) {
+                            sess.screenshot_pending.store(true, Ordering::Release);
+                        }
+                    }
                     UiCommand::DisconnectSession(peer_id) => {
+                        active_host_permissions.remove(&peer_id);
                         end_one_session(&mut sessions, &peer_id, &mut ws_tx, my_id.as_ref(), Some("user_disconnected".into())).await;
                         emit(BackendEvent::SessionEnded { peer_id, reason: None });
                     }
                     UiCommand::DisconnectAll => {
+                        active_host_permissions.clear();
                         end_all_sessions(&mut sessions, &mut ws_tx, my_id.as_ref(), Some("user_exited".into())).await;
                         exit_reason = SessionExit::Shutdown;
                         break;
@@ -705,6 +785,24 @@ async fn run_signaling_session(
                             my_id = Some(id.clone());
                             *lan_id.write().await = Some(id.clone());
                             emit(BackendEvent::ConnectionState(ServerStatus::Connected(id.clone())));
+                            if lan_enabled.load(Ordering::Relaxed) {
+                                let lp = Arc::clone(lan_peers);
+                                let evt_scan = evt_tx.clone();
+                                let ctx_scan = egui_ctx.clone();
+                                let my_scan_id = id.clone();
+                                tokio::spawn(async move {
+                                    let found = scan_lan_tcp_peers(9000, Some(my_scan_id)).await;
+                                    for (pid, pname, addr) in found {
+                                        lp.write().await.insert(pid.clone(), addr);
+                                        let _ = evt_scan.send(BackendEvent::DiscoveredPeer {
+                                            id: pid,
+                                            name: pname,
+                                            addr,
+                                        });
+                                        ctx_scan.request_repaint();
+                                    }
+                                });
+                            }
                             if let Some((target, password_hash)) = pending_lan_connect.take() {
                                 let msg = SignalMessage::ConnectRequest {
                                     from: id,
@@ -739,7 +837,7 @@ async fn run_signaling_session(
                                         let permissions = SessionPermissions::from_profile(
                                             common::PermissionProfile::FullAccess,
                                         );
-                                        host_granted_permissions.insert(from.clone(), permissions.clone());
+                                        active_host_permissions.insert(from.clone(), permissions.clone());
                                         let accept_msg = SignalMessage::ConnectAccept {
                                             from: id,
                                             to: from,
@@ -801,9 +899,16 @@ async fn run_signaling_session(
                         }
                         SignalMessage::WebRtcOffer { from, sdp, .. } => {
                             let Some(id) = my_id.clone() else { continue; };
-                            let permissions = host_granted_permissions
-                                .remove(&from)
-                                .unwrap_or_default();
+                            let permissions = match active_host_permissions.get(&from).cloned() {
+                                Some(p) => {
+                                    info!(%from, allow_input = p.allow_input, "Host WebRtcOffer resolved active_host_permissions");
+                                    p
+                                }
+                                None => {
+                                    warn!(%from, "WebRtcOffer arrived without ConnectAccept entry in active_host_permissions; falling back to default permissions");
+                                    SessionPermissions::default()
+                                }
+                            };
 
                             match start_host_webrtc(
                                 id.clone(),
@@ -904,7 +1009,19 @@ async fn run_signaling_session(
                                 let _ = send_ws(&mut ws_tx, &retry).await;
                             } else if code == common::ErrorCode::TargetNotFound {
                                 if let Some((target, pw)) = last_connect_attempt.take() {
-                                    let peer_addr = lan_peers.read().await.get(&target).copied();
+                                    let mut peer_addr = lan_peers.read().await.get(&target).copied();
+                                    if peer_addr.is_none() && lan_enabled.load(Ordering::Relaxed) {
+                                        let found = scan_lan_tcp_peers(9000, my_id.clone()).await;
+                                        for (pid, pname, addr) in found {
+                                            lan_peers.write().await.insert(pid.clone(), addr);
+                                            emit(BackendEvent::DiscoveredPeer {
+                                                id: pid,
+                                                name: pname,
+                                                addr,
+                                            });
+                                        }
+                                        peer_addr = lan_peers.read().await.get(&target).copied();
+                                    }
                                     if let Some(addr) = peer_addr {
                                         if !addr.ip().is_loopback() {
                                             *pending_lan_connect = Some((target, pw));
@@ -916,7 +1033,7 @@ async fn run_signaling_session(
                                         }
                                     }
                                     emit(BackendEvent::ErrorMessage(
-                                        "الجهاز غير متصل على هذا الخادم.\nإذا كان على نفس الشبكة ضع رابط الشبكة المحلية في الإعدادات.".into()
+                                        "الجهاز غير متصل على هذا الخادم.\nإذا كان على نفس الشبكة تأكد من تشغيل النسخة الجديدة على الجهازين، أو استخدم رابط الشبكة المحلية/VPS في الإعدادات.".into()
                                     ));
                                 } else {
                                     emit(BackendEvent::ErrorMessage(message));
@@ -926,6 +1043,8 @@ async fn run_signaling_session(
                             }
                         }
                         SignalMessage::Register { .. }
+                        | SignalMessage::DiscoverPeers
+                        | SignalMessage::PeersInfo { .. }
                         | SignalMessage::Ping
                         | SignalMessage::Pong => {}
                     }
@@ -960,10 +1079,13 @@ async fn start_viewer_webrtc(
     egui_ctx: egui::Context,
 ) -> Result<(ActiveSession, String), webrtc::Error> {
     let pc = create_peer_connection(&cfg.ice_config).await?;
-    let (video_dc, control_dc, audio_dc) = create_viewer_channels(&pc).await?;
+    let (video_dc, control_dc, audio_dc, input_dc) = create_viewer_channels(&pc).await?;
     let stop_flag = Arc::new(AtomicBool::new(false));
     let (ctrl_tx, mut ctrl_rx) = tokio_mpsc::channel::<P2pControlMessage>(256);
+    let (in_tx, mut in_rx) = tokio_mpsc::channel::<P2pControlMessage>(256);
     let recorder = Arc::new(TokioMutex::new(None::<SessionRecorder>));
+    let recording_active = Arc::new(AtomicBool::new(false));
+    let screenshot_pending = Arc::new(AtomicBool::new(false));
     let audio_muted = Arc::new(AtomicBool::new(!permissions.allow_audio));
     let pending_file_confirms = Arc::new(TokioMutex::new(HashMap::new()));
 
@@ -1014,6 +1136,22 @@ async fn start_viewer_webrtc(
     let peer_video = host_id.clone();
     let reassembler = Arc::new(TokioMutex::new(FrameReassembler::default()));
     let rec_video = Arc::clone(&recorder);
+    let rec_active = Arc::clone(&recording_active);
+    let shot_pending = Arc::clone(&screenshot_pending);
+    let decoding_busy = Arc::new(AtomicBool::new(false));
+
+    video_dc.on_close(Box::new(|| {
+        Box::pin(async { warn!("Viewer video DataChannel closed"); })
+    }));
+    control_dc.on_close(Box::new(|| {
+        Box::pin(async { warn!("Viewer control DataChannel closed"); })
+    }));
+    input_dc.on_close(Box::new(|| {
+        Box::pin(async { warn!("Viewer input DataChannel closed"); })
+    }));
+    audio_dc.on_close(Box::new(|| {
+        Box::pin(async { warn!("Viewer audio DataChannel closed"); })
+    }));
 
     video_dc.on_message(Box::new(move |msg: DataChannelMessage| {
         let reasm = Arc::clone(&reassembler);
@@ -1021,28 +1159,95 @@ async fn start_viewer_webrtc(
         let ctx = ctx_video.clone();
         let peer_id = peer_video.clone();
         let rec = Arc::clone(&rec_video);
+        let rec_on = Arc::clone(&rec_active);
+        let shot = Arc::clone(&shot_pending);
+        let busy = Arc::clone(&decoding_busy);
         Box::pin(async move {
             let jpeg_opt = {
                 let mut guard = reasm.lock().await;
                 guard.push(&msg.data)
             };
             if let Some(jpeg) = jpeg_opt {
-                if let Some(r) = rec.lock().await.as_mut() {
-                    r.write_jpeg_frame(&jpeg);
+                if rec_on.load(Ordering::Relaxed) {
+                    if let Some(r) = rec.lock().await.as_mut() {
+                        r.write_jpeg_frame(&jpeg);
+                    }
                 }
-                if let Ok(img) =
-                    image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
-                {
-                    let rgba = img.to_rgba8();
-                    let width = rgba.width();
-                    let height = rgba.height();
-                    let _ = evt.send(BackendEvent::RemoteFrame {
-                        peer_id,
-                        width,
-                        height,
-                        rgba: rgba.into_raw(),
+                if shot.swap(false, Ordering::AcqRel) {
+                    let shot_bytes = jpeg.clone();
+                    let evt_shot = evt.clone();
+                    let ctx_shot = ctx.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let dir = default_browse_dir().join("DeskLink_Screenshots");
+                        match std::fs::create_dir_all(&dir) {
+                            Ok(()) => {
+                                let ts = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_secs())
+                                    .unwrap_or(0);
+                                let path = dir.join(format!("screenshot_{ts}.jpg"));
+                                match std::fs::write(&path, &shot_bytes) {
+                                    Ok(()) => {
+                                        let _ = evt_shot.send(BackendEvent::ScreenshotSaved(path));
+                                    }
+                                    Err(err) => {
+                                        let _ = evt_shot.send(BackendEvent::ErrorMessage(format!(
+                                            "فشل حفظ اللقطة: {err}"
+                                        )));
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                let _ = evt_shot.send(BackendEvent::ErrorMessage(format!(
+                                    "تعذر إنشاء مجلد اللقطات: {err}"
+                                )));
+                            }
+                        }
+                        ctx_shot.request_repaint();
                     });
-                    ctx.request_repaint();
+                }
+                if busy.swap(true, Ordering::AcqRel) {
+                    return;
+                }
+                let busy_done = Arc::clone(&busy);
+                tokio::task::spawn_blocking(move || {
+                    if let Ok(img) =
+                        image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+                    {
+                        let rgba = img.to_rgba8();
+                        let width = rgba.width();
+                        let height = rgba.height();
+                        let _ = evt.send(BackendEvent::RemoteFrame {
+                            peer_id,
+                            width,
+                            height,
+                            rgba: rgba.into_raw(),
+                        });
+                        ctx.request_repaint();
+                    }
+                    busy_done.store(false, Ordering::Release);
+                });
+            }
+        })
+    }));
+
+    let dc_in_send = Arc::clone(&input_dc);
+    let stop_in_send = Arc::clone(&stop_flag);
+    let input_open = Arc::new(AtomicBool::new(false));
+    let input_open_cb = Arc::clone(&input_open);
+    input_dc.on_open(Box::new(move || {
+        Box::pin(async move {
+            input_open_cb.store(true, Ordering::Release);
+            info!("Viewer input DataChannel opened");
+            while !stop_in_send.load(Ordering::Relaxed) {
+                let Some(ctrl) = in_rx.recv().await else {
+                    break;
+                };
+                if let Ok(json) = serde_json::to_string(&ctrl) {
+                    if let Err(err) = dc_in_send.send_text(json).await {
+                        warn!(%err, "Viewer input DataChannel send_text failed");
+                        break;
+                    }
                 }
             }
         })
@@ -1052,12 +1257,14 @@ async fn start_viewer_webrtc(
     let stop_ctrl_send = Arc::clone(&stop_flag);
     control_dc.on_open(Box::new(move || {
         Box::pin(async move {
+            info!("Viewer control DataChannel opened");
             while !stop_ctrl_send.load(Ordering::Relaxed) {
                 let Some(ctrl) = ctrl_rx.recv().await else {
                     break;
                 };
                 if let Ok(json) = serde_json::to_string(&ctrl) {
-                    if dc_ctrl_send.send_text(json).await.is_err() {
+                    if let Err(err) = dc_ctrl_send.send_text(json).await {
+                        warn!(%err, "Viewer control DataChannel send_text failed");
                         break;
                     }
                 }
@@ -1110,7 +1317,11 @@ async fn start_viewer_webrtc(
         remote_desc_set: false,
         pending_ice: Vec::new(),
         control_tx: Some(ctrl_tx),
+        input_tx: Some(in_tx),
+        input_open,
         recorder,
+        recording_active,
+        screenshot_pending,
         audio_muted,
         _wallpaper_guard: None,
         pending_file_confirms,
@@ -1177,7 +1388,7 @@ async fn start_host_webrtc(
     });
 
     let allow_input = Arc::new(AtomicBool::new(permissions.allow_input));
-    let (enigo_tx, enigo_rx) = std_mpsc::channel::<InputCommand>();
+    let (enigo_tx, enigo_rx) = std_mpsc::sync_channel::<InputCommand>(512);
     spawn_input_thread(enigo_rx, Arc::clone(&allow_input));
 
     let monitor_index = Arc::new(AtomicUsize::new(0));
@@ -1218,16 +1429,22 @@ async fn start_host_webrtc(
                 let dc_open = Arc::clone(&dc);
                 dc.on_open(Box::new(move || {
                     Box::pin(async move {
-                        let (frame_tx, mut frame_rx) = tokio_mpsc::channel(2);
+                        info!("Host video DataChannel opened");
+                        let (frame_tx, mut frame_rx) = tokio::sync::watch::channel(None);
                         spawn_capture_thread(frame_tx, Arc::clone(&stop), mon, qual);
 
                         while !stop.load(Ordering::Relaxed) {
-                            let Some(frame) = frame_rx.recv().await else {
+                            if frame_rx.changed().await.is_err() {
                                 break;
+                            }
+                            let frame_opt = frame_rx.borrow_and_update().clone();
+                            let Some(frame) = frame_opt else {
+                                continue;
                             };
                             let fid = seq.fetch_add(1, Ordering::Relaxed);
                             for chunk in fragment_video_frame(fid, &frame.jpeg_bytes) {
-                                if dc_open.send(&chunk).await.is_err() {
+                                if let Err(err) = dc_open.send(&chunk).await {
+                                    warn!(%err, "Host video DataChannel send failed");
                                     return;
                                 }
                             }
@@ -1251,7 +1468,8 @@ async fn start_host_webrtc(
                         }
                     })
                 }));
-            } else if label == "control" {
+            } else if label == "control" || label == "input" {
+                info!(%label, "Host DataChannel attached");
                 let dc_reply = Arc::clone(&dc);
                 dc.on_message(Box::new(move |msg: DataChannelMessage| {
                     let dc_out = Arc::clone(&dc_reply);
@@ -1266,9 +1484,12 @@ async fn start_host_webrtc(
                     let cfg_msg = cfg_inner.clone();
                     let confirms_msg = Arc::clone(&confirms);
                     Box::pin(async move {
-                        let Ok(ctrl) = serde_json::from_slice::<P2pControlMessage>(&msg.data)
-                        else {
-                            return;
+                        let ctrl = match serde_json::from_slice::<P2pControlMessage>(&msg.data) {
+                            Ok(c) => c,
+                            Err(err) => {
+                                warn!(%err, len = msg.data.len(), "Host failed to deserialize P2pControlMessage");
+                                return;
+                            }
                         };
                         handle_host_control_message(
                             &peer_id,
@@ -1303,7 +1524,11 @@ async fn start_host_webrtc(
         remote_desc_set: true,
         pending_ice: Vec::new(),
         control_tx: None,
+        input_tx: None,
+        input_open: Arc::new(AtomicBool::new(false)),
         recorder,
+        recording_active: Arc::new(AtomicBool::new(false)),
+        screenshot_pending: Arc::new(AtomicBool::new(false)),
         audio_muted,
         _wallpaper_guard: wallpaper_guard,
         pending_file_confirms,
@@ -1317,7 +1542,7 @@ async fn handle_host_control_message(
     peer_id: &DeviceId,
     ctrl: P2pControlMessage,
     dc_out: &Arc<RTCDataChannel>,
-    enigo_tx: &std_mpsc::Sender<InputCommand>,
+    enigo_tx: &std_mpsc::SyncSender<InputCommand>,
     monitor_index: &Arc<AtomicUsize>,
     quality_flag: &Arc<AtomicU8>,
     uploads: &Arc<TokioMutex<HashMap<u64, fs::File>>>,
@@ -1329,16 +1554,24 @@ async fn handle_host_control_message(
 ) {
     match ctrl {
         P2pControlMessage::Input(ev) => {
-            let _ = enigo_tx.send(InputCommand::Event(ev));
+            crate::input_inject::HOST_RX_COUNT.fetch_add(1, Ordering::Relaxed);
+            if !matches!(ev, common::InputEvent::MouseMove { .. }) {
+                tracing::info!(?ev, allow_input = permissions.allow_input, "Host received InputEvent");
+            }
+            if !permissions.allow_input {
+                warn!("Host dropped InputEvent because permissions.allow_input is false");
+            } else if let Err(err) = enigo_tx.try_send(InputCommand::Event(ev)) {
+                warn!(%err, "Host failed to queue InputCommand to input thread");
+            }
         }
         P2pControlMessage::CtrlAltDel => {
             if permissions.allow_system_control {
-                let _ = enigo_tx.send(InputCommand::CtrlAltDel);
+                let _ = enigo_tx.try_send(InputCommand::CtrlAltDel);
             }
         }
         P2pControlMessage::LockSession => {
             if permissions.allow_system_control {
-                let _ = enigo_tx.send(InputCommand::LockSession);
+                let _ = enigo_tx.try_send(InputCommand::LockSession);
             }
         }
         P2pControlMessage::SwitchMonitor => {
@@ -1514,13 +1747,28 @@ async fn handle_viewer_control_message(
             ..
         } => {
             let mut guard = downloads.lock().await;
-            let entry = guard.entry(transfer_id).or_insert_with(|| {
+            if !guard.contains_key(&transfer_id) {
                 let _ = fs::create_dir_all(save_dir);
                 let safe_name = sanitize_file_name(&file_name);
                 let dest_path = save_dir.join(safe_name);
-                let file = fs::File::create(&dest_path).expect("failed to create download file");
-                (file, dest_path, 0, total_size)
-            });
+                match fs::File::create(&dest_path) {
+                    Ok(file) => {
+                        guard.insert(transfer_id, (file, dest_path, 0, total_size));
+                    }
+                    Err(err) => {
+                        tracing::error!(%err, path = %dest_path.display(), "Failed to create download file");
+                        let _ = evt_tx.send(BackendEvent::FileTransferFailed {
+                            peer_id: peer_id.clone(),
+                            message: format!("تعذر إنشاء ملف التحميل: {err}"),
+                        });
+                        egui_ctx.request_repaint();
+                        return;
+                    }
+                }
+            }
+            let Some(entry) = guard.get_mut(&transfer_id) else {
+                return;
+            };
             if entry.0.write_all(&data).is_ok() {
                 entry.2 += data.len() as u64;
                 let _ = evt_tx.send(BackendEvent::FileProgress {
@@ -1898,4 +2146,112 @@ fn is_safe_host_path(path: &Path) -> bool {
         "c:\\$recycle.bin",
     ];
     !blocked_prefixes.iter().any(|p| lower.starts_with(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::webrtc_peer::{create_peer_connection, create_viewer_channels, IceConfig};
+
+    #[tokio::test]
+    async fn webrtc_input_datachannel_delivers_event() {
+        let ice = IceConfig {
+            stun_server: String::new(),
+            turn_server: String::new(),
+            turn_username: String::new(),
+            turn_password: String::new(),
+            direct_p2p_enabled: true,
+        };
+        let viewer_pc = create_peer_connection(&ice).await.unwrap();
+        let host_pc = create_peer_connection(&ice).await.unwrap();
+
+        let (rx_tx, mut rx_rx) = tokio_mpsc::channel::<P2pControlMessage>(8);
+        host_pc.on_data_channel(Box::new(move |dc: Arc<RTCDataChannel>| {
+            let label = dc.label().to_string();
+            let tx = rx_tx.clone();
+            Box::pin(async move {
+                if label == "input" || label == "control" {
+                    let tx_msg = tx.clone();
+                    dc.on_message(Box::new(move |msg: DataChannelMessage| {
+                        let tx = tx_msg.clone();
+                        Box::pin(async move {
+                            if let Ok(ctrl) = serde_json::from_slice::<P2pControlMessage>(&msg.data) {
+                                let _ = tx.send(ctrl).await;
+                            }
+                        })
+                    }));
+                }
+            })
+        }));
+
+        let (_v, _c, _a, input_dc) = create_viewer_channels(&viewer_pc).await.unwrap();
+        let (open_tx, open_rx) = tokio::sync::oneshot::channel::<()>();
+        let open_tx = Arc::new(TokioMutex::new(Some(open_tx)));
+        input_dc.on_open(Box::new(move || {
+            let open_tx = Arc::clone(&open_tx);
+            Box::pin(async move {
+                if let Some(tx) = open_tx.lock().await.take() {
+                    let _ = tx.send(());
+                }
+            })
+        }));
+
+        let v_pc_ice = Arc::clone(&host_pc);
+        viewer_pc.on_ice_candidate(Box::new(move |c| {
+            let h = Arc::clone(&v_pc_ice);
+            Box::pin(async move {
+                if let Some(c) = c {
+                    if let Ok(init) = c.to_json() {
+                        let _ = h.add_ice_candidate(init).await;
+                    }
+                }
+            })
+        }));
+        let h_pc_ice = Arc::clone(&viewer_pc);
+        host_pc.on_ice_candidate(Box::new(move |c| {
+            let v = Arc::clone(&h_pc_ice);
+            Box::pin(async move {
+                if let Some(c) = c {
+                    if let Ok(init) = c.to_json() {
+                        let _ = v.add_ice_candidate(init).await;
+                    }
+                }
+            })
+        }));
+
+        let offer = viewer_pc.create_offer(None).await.unwrap();
+        viewer_pc.set_local_description(offer.clone()).await.unwrap();
+        host_pc.set_remote_description(offer).await.unwrap();
+        let answer = host_pc.create_answer(None).await.unwrap();
+        host_pc.set_local_description(answer.clone()).await.unwrap();
+        viewer_pc.set_remote_description(answer).await.unwrap();
+
+        tokio::time::timeout(Duration::from_secs(5), open_rx)
+            .await
+            .expect("input_dc open timeout")
+            .unwrap();
+
+        let sent_msg = P2pControlMessage::Input(common::InputEvent::MouseDown {
+            x: 0.42,
+            y: 0.73,
+            button: common::MouseButton::Left,
+        });
+        input_dc
+            .send_text(serde_json::to_string(&sent_msg).unwrap())
+            .await
+            .unwrap();
+
+        let received = tokio::time::timeout(Duration::from_secs(5), rx_rx.recv())
+            .await
+            .expect("host did not receive input_dc message")
+            .expect("rx channel closed");
+
+        assert!(matches!(
+            received,
+            P2pControlMessage::Input(common::InputEvent::MouseDown { button: common::MouseButton::Left, .. })
+        ));
+
+        let _ = viewer_pc.close().await;
+        let _ = host_pc.close().await;
+    }
 }
