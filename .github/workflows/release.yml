@@ -51,6 +51,8 @@ jobs:
           path: |
             DeskLink-windows-x64.zip
             target/release/DeskLink.exe
+            target/release/server.exe
+            target/release/keygen.exe
 
   build-linux:
     name: Build (Linux x64)
@@ -157,24 +159,35 @@ jobs:
   build-android-ndk:
     name: Build (Android NDK arm64)
     runs-on: ubuntu-latest
-    if: hashFiles('android/**') != ''
     continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check android directory
+        id: chk
+        run: |
+          if [ -d "android" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Java 17
+        if: steps.chk.outputs.exists == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Setup Android NDK & Rust target
+        if: steps.chk.outputs.exists == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
 
       - name: Install cargo-ndk & build arm64 APK
+        if: steps.chk.outputs.exists == 'true'
         run: |
           cargo install cargo-ndk
           cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build -p client --release
@@ -182,6 +195,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../DeskLink-android-arm64.apk
 
       - name: Upload Android NDK APK
+        if: steps.chk.outputs.exists == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: android-ndk-apk
