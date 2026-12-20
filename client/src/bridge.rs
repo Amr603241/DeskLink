@@ -75,6 +75,18 @@ pub enum UiCommand {
     RefreshPortForwarding,
     RefreshPrinters,
     RefreshAudioDevices,
+    RefreshNetworkEndpoints,
+    ConnectTailscaleOneClick,
+    SetNetworkPrefs {
+        prefer_tailscale: bool,
+        auto_refresh_endpoints: bool,
+    },
+    SmartConnect {
+        target: DeviceId,
+        password_hash: Option<String>,
+        remote_lan_ip: Option<String>,
+        remote_tailscale_ip: Option<String>,
+    },
     RespondFileConfirm {
         peer_id: DeviceId,
         transfer_id: u64,
@@ -205,6 +217,26 @@ pub enum BackendEvent {
         peer_id: DeviceId,
         message: String,
     },
+    SystemStatsReceived {
+        peer_id: DeviceId,
+        stats: common::SystemStats,
+    },
+    ProcessKilled {
+        peer_id: DeviceId,
+        pid: u32,
+        ok: bool,
+        message: String,
+    },
+    NetworkEndpointsUpdated(crate::net_auto::NetworkEndpoints),
+    TailscaleConnectResult {
+        ok: bool,
+        message: String,
+        endpoints: crate::net_auto::NetworkEndpoints,
+    },
+    SessionRouteSelected {
+        peer_id: DeviceId,
+        route: crate::net_auto::RouteKind,
+    },
     ErrorMessage(String),
 }
 
@@ -239,6 +271,8 @@ struct BackendConfig {
     remote_printer_enabled: bool,
     selected_printer: String,
     audio_output_device: String,
+    prefer_tailscale: bool,
+    auto_refresh_endpoints: bool,
 }
 
 /// Starts the background Tokio runtime thread and returns `(cmd_tx, event_rx)`.
@@ -305,6 +339,37 @@ pub fn start_backend(
                 });
             }
 
+            let local_endpoints = Arc::new(RwLock::new(crate::net_auto::NetworkEndpoints::default()));
+            let prefer_tailscale_flag = Arc::new(AtomicBool::new(true));
+            let auto_refresh_flag = Arc::new(AtomicBool::new(true));
+            let signaling_ok_flag = Arc::new(AtomicBool::new(false));
+            {
+                let ep_store = local_endpoints.clone();
+                let evt_ep = evt_tx.clone();
+                let ctx_ep = egui_ctx.clone();
+                let auto_flag = auto_refresh_flag.clone();
+                let sig_flag = signaling_ok_flag.clone();
+                tokio::spawn(async move {
+                    let mut first = true;
+                    loop {
+                        if first || auto_flag.load(Ordering::Relaxed) {
+                            first = false;
+                            let sig_ok = sig_flag.load(Ordering::Relaxed);
+                            if let Ok(ep) = tokio::task::spawn_blocking(move || {
+                                crate::net_auto::detect_network_endpoints(sig_ok)
+                            })
+                            .await
+                            {
+                                *ep_store.write().await = ep.clone();
+                                let _ = evt_ep.send(BackendEvent::NetworkEndpointsUpdated(ep));
+                                ctx_ep.request_repaint();
+                            }
+                        }
+                        tokio::time::sleep(Duration::from_secs(20)).await;
+                    }
+                });
+            }
+
             let mut server_url = "ws://127.0.0.1:9000".to_string();
             let mut cfg = BackendConfig {
                 device_name: initial_device_name,
@@ -320,6 +385,8 @@ pub fn start_backend(
                 remote_printer_enabled: true,
                 selected_printer: String::new(),
                 audio_output_device: String::new(),
+                prefer_tailscale: true,
+                auto_refresh_endpoints: true,
             };
 
             while let Some(cmd) = cmd_rx.recv().await {
@@ -416,6 +483,10 @@ pub fn start_backend(
                         &lan_name,
                         &lan_enabled,
                         &lan_peers,
+                        &local_endpoints,
+                        &prefer_tailscale_flag,
+                        &auto_refresh_flag,
+                        &signaling_ok_flag,
                         &mut pending_lan_connect,
                         &mut cmd_rx,
                         &evt_tx,
@@ -453,6 +524,10 @@ async fn run_signaling_session(
     lan_name: &Arc<RwLock<String>>,
     lan_enabled: &Arc<AtomicBool>,
     lan_peers: &Arc<RwLock<HashMap<DeviceId, SocketAddr>>>,
+    local_endpoints: &Arc<RwLock<crate::net_auto::NetworkEndpoints>>,
+    prefer_tailscale_flag: &Arc<AtomicBool>,
+    auto_refresh_flag: &Arc<AtomicBool>,
+    signaling_ok_flag: &Arc<AtomicBool>,
     pending_lan_connect: &mut Option<(DeviceId, Option<String>)>,
     cmd_rx: &mut tokio_mpsc::UnboundedReceiver<UiCommand>,
     evt_tx: &std_mpsc::Sender<BackendEvent>,
@@ -462,6 +537,7 @@ async fn run_signaling_session(
         let _ = evt_tx.send(ev);
         egui_ctx.request_repaint();
     };
+    signaling_ok_flag.store(false, Ordering::Relaxed);
     emit(BackendEvent::ConnectionState(ServerStatus::Connecting));
 
     ensure_embedded_server(server_url).await;
@@ -480,19 +556,30 @@ async fn run_signaling_session(
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
     let (ws_out_tx, mut ws_out_rx) = tokio_mpsc::unbounded_channel::<SignalMessage>();
 
+    let initial_ep = local_endpoints.read().await.clone();
     let register_msg = SignalMessage::Register {
         preferred_id: cfg.preferred_id.clone(),
         device_name: cfg.device_name.clone(),
+        lan_ip: initial_ep.lan_ip,
+        tailscale_ip: initial_ep.tailscale_ip,
+        tailscale_dns: initial_ep.tailscale_dns,
     };
     if send_ws(&mut ws_tx, &register_msg).await.is_err() {
         emit(BackendEvent::ConnectionState(ServerStatus::Disconnected));
         return SessionExit::Dropped;
     }
+    signaling_ok_flag.store(true, Ordering::Relaxed);
 
     let mut my_id: Option<DeviceId> = None;
     let mut sessions: HashMap<DeviceId, ActiveSession> = HashMap::new();
     let mut active_host_permissions: HashMap<DeviceId, SessionPermissions> = HashMap::new();
     let mut last_connect_attempt: Option<(DeviceId, Option<String>)> = None;
+    let mut pending_smart_connect: Option<(
+        DeviceId,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )> = None;
     let mut exit_reason = SessionExit::Dropped;
 
     loop {
@@ -585,6 +672,80 @@ async fn run_signaling_session(
                             let _ = evt.send(BackendEvent::AudioDevicesListed(list));
                             ctx.request_repaint();
                         });
+                    }
+                    UiCommand::SetNetworkPrefs {
+                        prefer_tailscale,
+                        auto_refresh_endpoints,
+                    } => {
+                        cfg.prefer_tailscale = prefer_tailscale;
+                        cfg.auto_refresh_endpoints = auto_refresh_endpoints;
+                        prefer_tailscale_flag.store(prefer_tailscale, Ordering::Relaxed);
+                        auto_refresh_flag.store(auto_refresh_endpoints, Ordering::Relaxed);
+                    }
+                    UiCommand::RefreshNetworkEndpoints => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        let ep_store = local_endpoints.clone();
+                        let ws_tx_out = ws_out_tx.clone();
+                        let sig_ok = signaling_ok_flag.load(Ordering::Relaxed);
+                        tokio::spawn(async move {
+                            if let Ok(ep) = tokio::task::spawn_blocking(move || {
+                                crate::net_auto::detect_network_endpoints(sig_ok)
+                            })
+                            .await
+                            {
+                                *ep_store.write().await = ep.clone();
+                                let _ = ws_tx_out.send(SignalMessage::UpdateEndpoints {
+                                    lan_ip: ep.lan_ip.clone(),
+                                    tailscale_ip: ep.tailscale_ip.clone(),
+                                    tailscale_dns: ep.tailscale_dns.clone(),
+                                });
+                                let _ = evt.send(BackendEvent::NetworkEndpointsUpdated(ep));
+                                ctx.request_repaint();
+                            }
+                        });
+                    }
+                    UiCommand::ConnectTailscaleOneClick => {
+                        let evt = evt_tx.clone();
+                        let ctx = egui_ctx.clone();
+                        let ep_store = local_endpoints.clone();
+                        let ws_tx_out = ws_out_tx.clone();
+                        let sig_ok = signaling_ok_flag.load(Ordering::Relaxed);
+                        tokio::spawn(async move {
+                            if let Ok(outcome) = tokio::task::spawn_blocking(move || {
+                                crate::net_auto::connect_tailscale_one_click(sig_ok)
+                            })
+                            .await
+                            {
+                                *ep_store.write().await = outcome.endpoints.clone();
+                                let _ = ws_tx_out.send(SignalMessage::UpdateEndpoints {
+                                    lan_ip: outcome.endpoints.lan_ip.clone(),
+                                    tailscale_ip: outcome.endpoints.tailscale_ip.clone(),
+                                    tailscale_dns: outcome.endpoints.tailscale_dns.clone(),
+                                });
+                                let _ = evt.send(BackendEvent::TailscaleConnectResult {
+                                    ok: outcome.ok,
+                                    message: outcome.message,
+                                    endpoints: outcome.endpoints,
+                                });
+                                ctx.request_repaint();
+                            }
+                        });
+                    }
+                    UiCommand::SmartConnect {
+                        target,
+                        password_hash,
+                        remote_lan_ip,
+                        remote_tailscale_ip,
+                    } => {
+                        last_connect_attempt = Some((target.clone(), password_hash.clone()));
+                        pending_smart_connect = Some((
+                            target.clone(),
+                            password_hash,
+                            remote_lan_ip,
+                            remote_tailscale_ip,
+                        ));
+                        let _ = send_ws(&mut ws_tx, &SignalMessage::QueryPeer { target }).await;
                     }
                     UiCommand::RespondFileConfirm {
                         peer_id,
@@ -1005,6 +1166,9 @@ async fn run_signaling_session(
                                 let retry = SignalMessage::Register {
                                     preferred_id: None,
                                     device_name: cfg.device_name.clone(),
+                                    lan_ip: None,
+                                    tailscale_ip: None,
+                                    tailscale_dns: None,
                                 };
                                 let _ = send_ws(&mut ws_tx, &retry).await;
                             } else if code == common::ErrorCode::TargetNotFound {
@@ -1042,9 +1206,86 @@ async fn run_signaling_session(
                                 emit(BackendEvent::ErrorMessage(message));
                             }
                         }
+                        SignalMessage::PeerEndpoints {
+                            id,
+                            found,
+                            lan_ip,
+                            tailscale_ip,
+                            tailscale_dns,
+                        } => {
+                            if let Some((target, pw, hint_lan, hint_ts)) =
+                                pending_smart_connect.take()
+                            {
+                                if target == id {
+                                    let local_ep = local_endpoints.read().await.clone();
+                                    let remote_ep = crate::net_auto::RemoteEndpoints {
+                                        lan_ip: lan_ip.or(hint_lan),
+                                        tailscale_ip: tailscale_ip.or(hint_ts),
+                                        tailscale_dns,
+                                    };
+                                    let route = crate::net_auto::select_best_route(
+                                        &local_ep,
+                                        &remote_ep,
+                                        cfg.prefer_tailscale,
+                                        cfg.ice_config.direct_p2p_enabled,
+                                        !cfg.ice_config.turn_server.trim().is_empty(),
+                                    );
+                                    emit(BackendEvent::SessionRouteSelected {
+                                        peer_id: target.clone(),
+                                        route,
+                                    });
+
+                                    if !found {
+                                        if route == crate::net_auto::RouteKind::Tailscale {
+                                            if let Some(ts_ip) = remote_ep.tailscale_ip {
+                                                *pending_lan_connect = Some((target, pw));
+                                                end_all_sessions(
+                                                    &mut sessions,
+                                                    &mut ws_tx,
+                                                    my_id.as_ref(),
+                                                    Some("tailscale_direct".into()),
+                                                )
+                                                .await;
+                                                exit_reason = SessionExit::ReconnectTo(format!(
+                                                    "ws://{ts_ip}:9000"
+                                                ));
+                                                break;
+                                            }
+                                        } else if route == crate::net_auto::RouteKind::Lan {
+                                            if let Some(lip) = remote_ep.lan_ip {
+                                                *pending_lan_connect = Some((target, pw));
+                                                end_all_sessions(
+                                                    &mut sessions,
+                                                    &mut ws_tx,
+                                                    my_id.as_ref(),
+                                                    Some("lan_direct".into()),
+                                                )
+                                                .await;
+                                                exit_reason = SessionExit::ReconnectTo(format!(
+                                                    "ws://{lip}:9000"
+                                                ));
+                                                break;
+                                            }
+                                        }
+                                    }
+
+                                    if let Some(my) = my_id.as_ref() {
+                                        let msg = SignalMessage::ConnectRequest {
+                                            from: my.clone(),
+                                            to: target,
+                                            caller_name: cfg.device_name.clone(),
+                                            password_hash: pw,
+                                        };
+                                        let _ = send_ws(&mut ws_tx, &msg).await;
+                                    }
+                                }
+                            }
+                        }
                         SignalMessage::Register { .. }
+                        | SignalMessage::UpdateEndpoints { .. }
                         | SignalMessage::DiscoverPeers
                         | SignalMessage::PeersInfo { .. }
+                        | SignalMessage::QueryPeer { .. }
                         | SignalMessage::Ping
                         | SignalMessage::Pong => {}
                     }
@@ -1713,7 +1954,35 @@ async fn handle_host_control_message(
                 }
             }
         }
-        P2pControlMessage::ListDirResponse { .. } => {}
+        P2pControlMessage::GetSystemStatsRequest => {
+            let dc_reply = Arc::clone(dc_out);
+            tokio::spawn(async move {
+                if let Ok(stats) = tokio::task::spawn_blocking(crate::sys_info::collect_system_stats).await {
+                    send_dc_control(&dc_reply, &P2pControlMessage::SystemStatsResponse { stats }).await;
+                }
+            });
+        }
+        P2pControlMessage::KillProcessRequest { pid } => {
+            let dc_reply = Arc::clone(dc_out);
+            let allowed = permissions.allow_system_control;
+            tokio::spawn(async move {
+                let (ok, message) = if !allowed {
+                    (false, "تم رفض إنهاء التطبيق: صلاحية التحكم بالنظام غير مفعّلة".into())
+                } else {
+                    tokio::task::spawn_blocking(move || crate::sys_info::kill_process(pid))
+                        .await
+                        .unwrap_or_else(|e| (false, format!("خطأ داخلي: {e}")))
+                };
+                send_dc_control(
+                    &dc_reply,
+                    &P2pControlMessage::KillProcessResponse { pid, ok, message },
+                )
+                .await;
+            });
+        }
+        P2pControlMessage::ListDirResponse { .. }
+        | P2pControlMessage::SystemStatsResponse { .. }
+        | P2pControlMessage::KillProcessResponse { .. } => {}
     }
 }
 
@@ -1804,6 +2073,22 @@ async fn handle_viewer_control_message(
             downloads.lock().await.remove(&transfer_id);
             let _ = evt_tx.send(BackendEvent::FileTransferFailed {
                 peer_id: peer_id.clone(),
+                message,
+            });
+            egui_ctx.request_repaint();
+        }
+        P2pControlMessage::SystemStatsResponse { stats } => {
+            let _ = evt_tx.send(BackendEvent::SystemStatsReceived {
+                peer_id: peer_id.clone(),
+                stats,
+            });
+            egui_ctx.request_repaint();
+        }
+        P2pControlMessage::KillProcessResponse { pid, ok, message } => {
+            let _ = evt_tx.send(BackendEvent::ProcessKilled {
+                peer_id: peer_id.clone(),
+                pid,
+                ok,
                 message,
             });
             egui_ctx.request_repaint();

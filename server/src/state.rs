@@ -11,6 +11,9 @@ struct PeerEntry {
     conn_id: u64,
     #[allow(dead_code)]
     device_name: String,
+    lan_ip: Option<String>,
+    tailscale_ip: Option<String>,
+    tailscale_dns: Option<String>,
     tx: mpsc::Sender<SignalMessage>,
 }
 
@@ -41,6 +44,9 @@ impl AppState {
         &self,
         preferred_id: Option<DeviceId>,
         device_name: String,
+        lan_ip: Option<String>,
+        tailscale_ip: Option<String>,
+        tailscale_dns: Option<String>,
     ) -> Result<(DeviceId, u64, mpsc::Receiver<SignalMessage>), ErrorCode> {
         let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
         let conn_id = self.next_conn_id.fetch_add(1, Ordering::Relaxed) + 1;
@@ -69,11 +75,48 @@ impl AppState {
             PeerEntry {
                 conn_id,
                 device_name,
+                lan_ip,
+                tailscale_ip,
+                tailscale_dns,
                 tx,
             },
         );
 
         Ok((id, conn_id, rx))
+    }
+
+    /// Updates advertised LAN / Tailscale endpoints for an already-registered connection.
+    pub async fn update_endpoints(
+        &self,
+        id: &DeviceId,
+        conn_id: u64,
+        lan_ip: Option<String>,
+        tailscale_ip: Option<String>,
+        tailscale_dns: Option<String>,
+    ) {
+        let mut peers = self.peers.write().await;
+        if let Some(entry) = peers.get_mut(id) {
+            if entry.conn_id == conn_id {
+                entry.lan_ip = lan_ip;
+                entry.tailscale_ip = tailscale_ip;
+                entry.tailscale_dns = tailscale_dns;
+            }
+        }
+    }
+
+    /// Returns `(lan_ip, tailscale_ip, tailscale_dns)` if the peer is currently registered.
+    pub async fn get_peer_endpoints(
+        &self,
+        id: &DeviceId,
+    ) -> Option<(Option<String>, Option<String>, Option<String>)> {
+        let peers = self.peers.read().await;
+        peers.get(id).map(|e| {
+            (
+                e.lan_ip.clone(),
+                e.tailscale_ip.clone(),
+                e.tailscale_dns.clone(),
+            )
+        })
     }
 
     /// Removes a peer only if its `conn_id` still matches, preventing a stale
@@ -113,8 +156,14 @@ mod tests {
     #[tokio::test]
     async fn register_and_route_between_peers() {
         let state = AppState::new();
-        let (id_a, conn_a, _rx_a) = state.register(None, "Host".into()).await.unwrap();
-        let (id_b, _conn_b, mut rx_b) = state.register(None, "Viewer".into()).await.unwrap();
+        let (id_a, conn_a, _rx_a) = state
+            .register(None, "Host".into(), None, None, None)
+            .await
+            .unwrap();
+        let (id_b, _conn_b, mut rx_b) = state
+            .register(None, "Viewer".into(), None, None, None)
+            .await
+            .unwrap();
 
         assert_ne!(id_a, id_b);
         assert_eq!(state.connected_count().await, 2);
@@ -138,13 +187,13 @@ mod tests {
         let fixed_id = DeviceId::new("123456789").unwrap();
 
         let (_id1, conn1, _rx1) = state
-            .register(Some(fixed_id.clone()), "PC-1".into())
+            .register(Some(fixed_id.clone()), "PC-1".into(), None, None, None)
             .await
             .unwrap();
         // Preferred ID is already in use while conn1 is active.
         assert_eq!(
             state
-                .register(Some(fixed_id.clone()), "PC-2".into())
+                .register(Some(fixed_id.clone()), "PC-2".into(), None, None, None)
                 .await
                 .unwrap_err(),
             ErrorCode::IdInUse
@@ -152,7 +201,13 @@ mod tests {
 
         state.unregister(&fixed_id, conn1).await;
         let (_id2, conn2, _rx2) = state
-            .register(Some(fixed_id.clone()), "PC-1-reconnected".into())
+            .register(
+                Some(fixed_id.clone()),
+                "PC-1-reconnected".into(),
+                None,
+                None,
+                None,
+            )
             .await
             .unwrap();
 

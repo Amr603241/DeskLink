@@ -88,6 +88,21 @@ pub enum SignalMessage {
     Register {
         preferred_id: Option<DeviceId>,
         device_name: String,
+        #[serde(default)]
+        lan_ip: Option<String>,
+        #[serde(default)]
+        tailscale_ip: Option<String>,
+        #[serde(default)]
+        tailscale_dns: Option<String>,
+    },
+    /// Updates the client's discovered LAN / Tailscale endpoints without re-registering.
+    UpdateEndpoints {
+        #[serde(default)]
+        lan_ip: Option<String>,
+        #[serde(default)]
+        tailscale_ip: Option<String>,
+        #[serde(default)]
+        tailscale_dns: Option<String>,
     },
     /// Sent by the server confirming registration with the assigned 9-digit ID.
     Registered { id: DeviceId },
@@ -168,6 +183,19 @@ pub enum SignalMessage {
         peers: Vec<(DeviceId, String)>,
     },
 
+    /// Query a specific peer's advertised LAN/Tailscale endpoints for smart route selection.
+    QueryPeer { target: DeviceId },
+    PeerEndpoints {
+        id: DeviceId,
+        found: bool,
+        #[serde(default)]
+        lan_ip: Option<String>,
+        #[serde(default)]
+        tailscale_ip: Option<String>,
+        #[serde(default)]
+        tailscale_dns: Option<String>,
+    },
+
     /// Server-side error notification.
     Error { code: ErrorCode, message: String },
 }
@@ -186,9 +214,12 @@ impl SignalMessage {
             | SignalMessage::ChatMessage { to, .. }
             | SignalMessage::ClipboardText { to, .. } => Some(to),
             SignalMessage::Register { .. }
+            | SignalMessage::UpdateEndpoints { .. }
             | SignalMessage::Registered { .. }
             | SignalMessage::DiscoverPeers
             | SignalMessage::PeersInfo { .. }
+            | SignalMessage::QueryPeer { .. }
+            | SignalMessage::PeerEndpoints { .. }
             | SignalMessage::Ping
             | SignalMessage::Pong
             | SignalMessage::Error { .. } => None,
@@ -208,9 +239,12 @@ impl SignalMessage {
             | SignalMessage::ChatMessage { from, .. }
             | SignalMessage::ClipboardText { from, .. } => Some(from),
             SignalMessage::Register { .. }
+            | SignalMessage::UpdateEndpoints { .. }
             | SignalMessage::Registered { .. }
             | SignalMessage::DiscoverPeers
             | SignalMessage::PeersInfo { .. }
+            | SignalMessage::QueryPeer { .. }
+            | SignalMessage::PeerEndpoints { .. }
             | SignalMessage::Ping
             | SignalMessage::Pong
             | SignalMessage::Error { .. } => None,

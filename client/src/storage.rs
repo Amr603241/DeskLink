@@ -98,6 +98,10 @@ pub struct ClientStorage {
     pub direct_p2p_enabled: bool,
     #[serde(default = "default_true")]
     pub lan_discovery_enabled: bool,
+    #[serde(default = "default_true")]
+    pub prefer_tailscale: bool,
+    #[serde(default = "default_true")]
+    pub auto_refresh_endpoints: bool,
     #[serde(default = "default_file_save_dir")]
     pub file_save_dir: String,
     #[serde(default)]
@@ -208,6 +212,8 @@ impl Default for ClientStorage {
             turn_password: String::new(),
             direct_p2p_enabled: true,
             lan_discovery_enabled: true,
+            prefer_tailscale: true,
+            auto_refresh_endpoints: true,
             file_save_dir: default_file_save_dir(),
             confirm_file_receive: false,
             recording_dir: default_recording_dir(),

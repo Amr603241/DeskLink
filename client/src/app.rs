@@ -4,6 +4,9 @@ use crate::bridge::{
     UiCommand,
 };
 use crate::license::{current_yyyymmdd, verify_license_key, LicenseTier};
+use crate::net_auto::{
+    build_invite_link, parse_connect_target, NetworkEndpoints, RouteKind,
+};
 use crate::port_forward::NetworkStatus;
 use crate::settings_ui::{render_settings_tab, SettingsSection, SettingsViewContext};
 use crate::storage::{ClientStorage, InteractiveAccessPolicy, SavedSession};
@@ -11,7 +14,7 @@ use crate::webrtc_peer::{IceConfig, TransportKind};
 use arboard::Clipboard;
 use common::{
     DeviceId, FileEntry, InputEvent, Modifiers, MouseButton, P2pControlMessage, PermissionProfile,
-    SessionPermissions, StreamQuality,
+    SessionPermissions, StreamQuality, SystemStats,
 };
 use eframe::egui;
 use std::collections::HashMap;
@@ -110,12 +113,10 @@ struct TransferProgress {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolbarMenu {
-    Monitor,
-    Actions,
-    Keyboard,
     Display,
+    Control,
+    Tools,
     Permissions,
-    Whiteboard,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +129,7 @@ struct SessionTabState {
     role: SessionRole,
     permissions: SessionPermissions,
     transport_kind: TransportKind,
+    route_kind: Option<RouteKind>,
     viewer_input_enabled: bool,
     keyboard_layout: KeyboardLayoutMode,
     active_monitor: usize,
@@ -144,6 +146,7 @@ struct SessionTabState {
     last_mouse_move_at: Instant,
     frame_counter: u32,
     fps_tick: Instant,
+    started_at: Instant,
     current_fps: u32,
     tx_input_count: u64,
 
@@ -161,6 +164,10 @@ struct SessionTabState {
 
     show_clipboard_modal: bool,
     clipboard_draft: String,
+
+    show_system_monitor: bool,
+    remote_system_stats: Option<SystemStats>,
+    process_search_query: String,
 }
 
 impl SessionTabState {
@@ -170,6 +177,7 @@ impl SessionTabState {
             role,
             permissions,
             transport_kind: TransportKind::Connecting,
+            route_kind: None,
             viewer_input_enabled: allow_input,
             keyboard_layout: KeyboardLayoutMode::Auto,
             active_monitor: 1,
@@ -186,6 +194,7 @@ impl SessionTabState {
             last_mouse_move_at: Instant::now(),
             frame_counter: 0,
             fps_tick: Instant::now(),
+            started_at: Instant::now(),
             current_fps: 0,
             tx_input_count: 0,
             show_chat_panel: false,
@@ -200,6 +209,9 @@ impl SessionTabState {
             transfer_progress: None,
             show_clipboard_modal: false,
             clipboard_draft: String::new(),
+            show_system_monitor: false,
+            remote_system_stats: None,
+            process_search_query: String::new(),
         }
     }
 }
@@ -216,9 +228,12 @@ pub struct DeskLinkApp {
     fullscreen_session: bool,
     server_status: ServerStatus,
     network_status: NetworkStatus,
+    network_endpoints: NetworkEndpoints,
+    tailscale_connecting: bool,
 
     device_alias_input: String,
     remote_id_input: String,
+    home_search_query: String,
     status_banner: Option<String>,
     status_banner_at: Option<Instant>,
     last_seen_banner: Option<String>,
@@ -342,6 +357,10 @@ impl DeskLinkApp {
             selected_printer: storage.selected_printer.clone(),
             audio_output_device: storage.audio_output_device.clone(),
         });
+        let _ = cmd_tx.send(UiCommand::SetNetworkPrefs {
+            prefer_tailscale: storage.prefer_tailscale,
+            auto_refresh_endpoints: storage.auto_refresh_endpoints,
+        });
         let _ = cmd_tx.send(UiCommand::ConnectServer(storage.server_url.clone()));
 
         let local_dir = default_browse_dir();
@@ -391,8 +410,11 @@ impl DeskLinkApp {
             active_toolbar_menu: None,
             server_status: ServerStatus::Connecting,
             network_status: NetworkStatus::default(),
+            network_endpoints: NetworkEndpoints::default(),
+            tailscale_connecting: false,
             device_alias_input,
             remote_id_input: String::new(),
+            home_search_query: String::new(),
             status_banner: None,
             status_banner_at: None,
             last_seen_banner: None,
@@ -739,6 +761,46 @@ impl DeskLinkApp {
                 BackendEvent::NetworkInfo(info) => {
                     self.network_status = info;
                 }
+                BackendEvent::NetworkEndpointsUpdated(ep) => {
+                    self.network_endpoints = ep;
+                }
+                BackendEvent::TailscaleConnectResult {
+                    ok: _,
+                    message,
+                    endpoints,
+                } => {
+                    self.tailscale_connecting = false;
+                    self.network_endpoints = endpoints;
+                    self.status_banner = Some(message);
+                }
+                BackendEvent::SessionRouteSelected { peer_id, route } => {
+                    if let Some(sess) = self.sessions.get_mut(&peer_id) {
+                        sess.route_kind = Some(route);
+                    }
+                }
+                BackendEvent::SystemStatsReceived { peer_id, stats } => {
+                    if let Some(sess) = self.sessions.get_mut(&peer_id) {
+                        sess.remote_system_stats = Some(stats);
+                    }
+                }
+                BackendEvent::ProcessKilled {
+                    peer_id,
+                    pid,
+                    ok,
+                    message,
+                } => {
+                    self.status_banner = Some(if ok {
+                        format!("تم إنهاء العملية ({pid}): {message}")
+                    } else {
+                        format!("تعذر إنهاء العملية ({pid}): {message}")
+                    });
+                    if ok {
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id,
+                            msg: P2pControlMessage::GetSystemStatsRequest,
+                        });
+                    }
+                }
                 BackendEvent::PrintersListed(list) => {
                     self.cached_printers = list;
                 }
@@ -778,6 +840,16 @@ impl DeskLinkApp {
     }
 
     fn connect_to_id(&mut self, target: DeviceId, plain_password: Option<&str>) {
+        self.connect_to_id_with_hints(target, plain_password, None, None);
+    }
+
+    fn connect_to_id_with_hints(
+        &mut self,
+        target: DeviceId,
+        plain_password: Option<&str>,
+        remote_lan_ip: Option<String>,
+        remote_tailscale_ip: Option<String>,
+    ) {
         let password_hash = plain_password
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -785,24 +857,31 @@ impl DeskLinkApp {
 
         self.connecting_target = Some(target.clone());
         self.status_banner = None;
-        let _ = self.cmd_tx.send(UiCommand::RequestSession {
+        let _ = self.cmd_tx.send(UiCommand::SmartConnect {
             target,
             password_hash,
+            remote_lan_ip,
+            remote_tailscale_ip,
         });
     }
 
     fn trigger_connect_from_bar(&mut self, with_password_prompt: bool) {
-        match self.remote_id_input.parse::<DeviceId>() {
-            Ok(target) => {
+        match parse_connect_target(&self.remote_id_input) {
+            Some((target, hints)) => {
                 if with_password_prompt {
                     self.connect_pw_target = Some(target);
                     self.connect_pw_input.clear();
                 } else {
-                    self.connect_to_id(target, None);
+                    self.connect_to_id_with_hints(
+                        target,
+                        None,
+                        hints.lan_ip,
+                        hints.tailscale_ip,
+                    );
                 }
             }
-            Err(_) => {
-                self.status_banner = Some("يرجى إدخال معرف صحيح من 9 أرقام".into());
+            None => {
+                self.status_banner = Some("يرجى إدخال معرف صحيح من 9 أرقام أو رابط دعوة DeskLink".into());
             }
         }
     }
@@ -1092,7 +1171,7 @@ impl DeskLinkApp {
                     };
 
                     let can_connect = matches!(self.server_status, ServerStatus::Connected(_));
-                    let avail_w = (ui.available_width() - 68.0).max(160.0);
+                    let avail_w = (ui.available_width() - 210.0).max(160.0);
 
                     egui::Frame::none()
                         .fill(input_bg)
@@ -1125,6 +1204,21 @@ impl DeskLinkApp {
                     if ui
                         .add_enabled(can_connect, arrow_btn)
                         .on_hover_text(ar("اتصال"))
+                        .clicked()
+                    {
+                        self.trigger_connect_from_bar(false);
+                    }
+
+                    let smart_btn = egui::Button::new(
+                        egui::RichText::new(ar("اتصال ذكي من أي مكان"))
+                            .size(12.0)
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(38, 128, 72))
+                    .rounding(egui::Rounding::same(6.0));
+                    if ui
+                        .add_enabled(can_connect, smart_btn)
+                        .on_hover_text(ar("يفحص ويختار أسرع مسار تلقائياً (LAN / Tailscale / P2P / Relay)"))
                         .clicked()
                     {
                         self.trigger_connect_from_bar(false);
@@ -1260,9 +1354,62 @@ impl DeskLinkApp {
                     .min_size(egui::vec2(64.0, 26.0));
                     if ui.add(invite_btn).clicked() {
                         if let ServerStatus::Connected(id) = &self.server_status {
-                            ctx.copy_text(id.as_str().to_string());
-                            self.status_banner = Some("تم نسخ رقم المعرف إلى الحافظة".into());
+                            let link = build_invite_link(id, &self.network_endpoints);
+                            ctx.copy_text(link);
+                            self.status_banner = Some("تم نسخ رابط الدعوة السريع إلى الحافظة".into());
                         }
+                    }
+                });
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(((ui.available_width() - 460.0) / 2.0).max(0.0));
+                    if self.network_endpoints.tailscale_running {
+                        let ts_ip = self
+                            .network_endpoints
+                            .tailscale_ip
+                            .as_deref()
+                            .unwrap_or("100.x.x.x");
+                        ui.colored_label(
+                            STATUS_GREEN,
+                            ar(&format!("● Tailscale: متصل ({ts_ip})")),
+                        );
+                        ui.add_space(6.0);
+                        if ui.button(ar("نسخ عنوان الاتصال")).clicked() {
+                            if let ServerStatus::Connected(id) = &self.server_status {
+                                let link = build_invite_link(id, &self.network_endpoints);
+                                ctx.copy_text(link);
+                                self.status_banner = Some("تم نسخ عنوان الاتصال السريع إلى الحافظة".into());
+                            } else {
+                                ctx.copy_text(ts_ip.to_string());
+                                self.status_banner = Some(format!("تم نسخ عنوان Tailscale: {ts_ip}"));
+                            }
+                        }
+                    } else {
+                        ui.colored_label(
+                            egui::Color32::GRAY,
+                            ar("● Tailscale: غير متصل"),
+                        );
+                        ui.add_space(6.0);
+                        let lbl = if self.tailscale_connecting {
+                            ar("جاري ربط Tailscale...")
+                        } else {
+                            ar("ربط Tailscale تلقائياً")
+                        };
+                        if ui
+                            .add_enabled(!self.tailscale_connecting, egui::Button::new(lbl))
+                            .clicked()
+                        {
+                            self.tailscale_connecting = true;
+                            let _ = self.cmd_tx.send(UiCommand::ConnectTailscaleOneClick);
+                        }
+                    }
+                    if ui
+                        .button("↻")
+                        .on_hover_text(ar("إعادة فحص الشبكة وTailscale"))
+                        .clicked()
+                    {
+                        let _ = self.cmd_tx.send(UiCommand::RefreshNetworkEndpoints);
                     }
                 });
             });
@@ -1310,6 +1457,20 @@ impl DeskLinkApp {
                     {
                         self.view_layout = ViewLayout::Grid;
                     }
+                    ui.add_space(6.0);
+                    if !self.home_search_query.is_empty()
+                        && ui
+                            .small_button("×")
+                            .on_hover_text(ar("مسح البحث"))
+                            .clicked()
+                    {
+                        self.home_search_query.clear();
+                    }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.home_search_query)
+                            .desired_width(170.0)
+                            .hint_text(ar("🔍 بحث بالاسم أو المعرف...")),
+                    );
                 });
             });
 
@@ -1522,6 +1683,7 @@ impl DeskLinkApp {
                 return;
             }
 
+            let q = self.home_search_query.trim().to_lowercase();
             let filtered: Vec<SavedSession> = self
                 .storage
                 .sessions
@@ -1530,6 +1692,12 @@ impl DeskLinkApp {
                     HomeFilter::All | HomeFilter::Recent => true,
                     HomeFilter::Favorites => s.favorite,
                     HomeFilter::Discovered => false,
+                })
+                .filter(|s| {
+                    q.is_empty()
+                        || s.name.to_lowercase().contains(&q)
+                        || s.id.as_str().contains(&q)
+                        || s.notes.to_lowercase().contains(&q)
                 })
                 .cloned()
                 .collect();
@@ -1825,12 +1993,24 @@ impl DeskLinkApp {
             .unwrap_or(0);
 
         mark_ui_stage(41);
+        let toolbar_bg = if self.storage.dark_mode {
+            egui::Color32::from_rgb(30, 32, 38)
+        } else {
+            egui::Color32::from_rgb(244, 245, 248)
+        };
+        egui::Frame::none()
+            .fill(toolbar_bg)
+            .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+            .rounding(egui::Rounding::same(6.0))
+            .show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
             let disc_btn = egui::Button::new(
                 egui::RichText::new(ar("قطع الاتصال")).color(egui::Color32::WHITE),
             )
-            .fill(ANYDESK_RED);
+            .fill(ANYDESK_RED)
+            .rounding(egui::Rounding::same(6.0))
+            .min_size(egui::vec2(0.0, 26.0));
             if ui.add(disc_btn).clicked() {
                 tracing::info!("CLICK: قطع الاتصال");
                 let _ = self.cmd_tx.send(UiCommand::SendControl {
@@ -1853,83 +2033,97 @@ impl DeskLinkApp {
                 TransportKind::Connecting => (STATUS_YELLOW, "WebRTC..."),
                 TransportKind::Failed => (STATUS_RED, "Failed"),
             };
-            ui.colored_label(t_color, format!("[{t_label}]"));
+            let route_badge = self
+                .sessions
+                .get(&peer_id)
+                .and_then(|s| s.route_kind)
+                .map(|r| r.badge())
+                .unwrap_or("");
+            let badge_text = if route_badge.is_empty() {
+                t_label.to_string()
+            } else {
+                format!("{route_badge} {t_label}")
+            };
+            ui.colored_label(t_color, format!("● {badge_text}"));
+            if let Some(secs) = self
+                .sessions
+                .get(&peer_id)
+                .map(|s| s.started_at.elapsed().as_secs())
+            {
+                ui.small(format!("⏱ {:02}:{:02}", secs / 60, secs % 60));
+            }
             if role == SessionRole::Viewer && fps_val > 0 {
                 ui.small(format!("{fps_val} FPS"));
-            }
-            if role == SessionRole::Viewer {
-                let tx_cnt = self
-                    .sessions
-                    .get(&peer_id)
-                    .map(|s| s.tx_input_count)
-                    .unwrap_or(0);
-                ui.small(format!("TX:{tx_cnt}"));
-            } else {
-                let rx_cnt = crate::input_inject::HOST_RX_COUNT
-                    .load(std::sync::atomic::Ordering::Relaxed);
-                let inj_cnt = crate::input_inject::HOST_INJ_COUNT
-                    .load(std::sync::atomic::Ordering::Relaxed);
-                ui.small(format!("RX:{rx_cnt} INJ:{inj_cnt}"));
             }
             ui.separator();
 
             if role == SessionRole::Viewer {
-                let toggle_menu = |ui: &mut egui::Ui, next_menu: &mut Option<ToolbarMenu>, menu: ToolbarMenu, label: String| {
+                let toggle_menu = |ui: &mut egui::Ui,
+                                   next_menu: &mut Option<ToolbarMenu>,
+                                   menu: ToolbarMenu,
+                                   label: String| {
                     let active = *next_menu == Some(menu);
-                    let btn = egui::Button::new(label).fill(if active {
-                        egui::Color32::from_rgba_unmultiplied(239, 68, 59, 45)
+                    let btn = egui::Button::new(if active {
+                        egui::RichText::new(label).color(ANYDESK_RED).strong()
+                    } else {
+                        egui::RichText::new(label)
+                    })
+                    .fill(if active {
+                        egui::Color32::from_rgba_unmultiplied(239, 68, 59, 36)
                     } else {
                         ui.visuals().widgets.inactive.bg_fill
-                    });
+                    })
+                    .rounding(egui::Rounding::same(6.0))
+                    .min_size(egui::vec2(0.0, 26.0));
                     if ui.add(btn).clicked() {
-                        tracing::info!(?menu, "CLICK: toolbar menu");
                         *next_menu = if active { None } else { Some(menu) };
-                        tracing::info!(?menu, "DONE: toolbar menu");
                     }
                 };
 
-                // 1. Monitor Switcher ([1])
-                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Monitor, format!("[{active_monitor}]"));
+                // 4 Organized Category Tabs
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Display, ar("🖥 العرض"));
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Control, ar("🎮 التحكم"));
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Tools, ar("🧰 الأدوات"));
+                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Permissions, ar("🛡 الصلاحيات"));
 
-                // 2. File Transfer
-                if permissions.allow_file_transfer && ui.button(ar("الملفات")).clicked() {
-                    tracing::info!("CLICK: الملفات");
-                    next_toolbar_menu = None;
-                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                        s.show_file_transfer_modal = !show_file_transfer_modal;
-                    }
-                    if !show_file_transfer_modal && remote_empty {
+                ui.separator();
+
+                // Quick-access live session pills
+                if permissions.allow_audio {
+                    let audio_lbl = if _audio_muted { "🔇" } else { "🔊" };
+                    let audio_tip = if _audio_muted {
+                        "تشغيل صوت الجهاز البعيد"
+                    } else {
+                        "كتم صوت الجهاز البعيد"
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(audio_lbl)
+                                .rounding(egui::Rounding::same(6.0))
+                                .min_size(egui::vec2(30.0, 26.0)),
+                        )
+                        .on_hover_text(ar(audio_tip))
+                        .clicked()
+                    {
+                        let next_muted = !_audio_muted;
+                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                            s.audio_muted = next_muted;
+                        }
                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                             peer_id: peer_id.clone(),
-                            msg: P2pControlMessage::ListDirRequest { path: remote_dir },
+                            msg: P2pControlMessage::SetAudioMuted(next_muted),
                         });
                     }
-                    tracing::info!("DONE: الملفات");
                 }
 
-                // 3. Actions Menu
-                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Actions, ar("إجراءات"));
-
-                // 4. Keyboard Layout & Input Menu
-                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Keyboard, ar("لوحة المفاتيح"));
-
-                // 5. Display Settings Menu
-                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Display, ar("العرض"));
-
-                // 6. Permissions & Privacy Menu
-                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Permissions, ar("الصلاحيات"));
-
-                // 7. Whiteboard Menu
-                toggle_menu(ui, &mut next_toolbar_menu, ToolbarMenu::Whiteboard, ar("اللوح"));
-
-                // 8. Record Button
                 let rec_btn = egui::Button::new(if is_recording {
                     egui::RichText::new(ar("● إيقاف التسجيل")).color(ANYDESK_RED)
                 } else {
-                    egui::RichText::new(ar("تسجيل"))
-                });
+                    egui::RichText::new(ar("● تسجيل"))
+                })
+                .rounding(egui::Rounding::same(6.0))
+                .min_size(egui::vec2(0.0, 26.0));
                 if ui.add(rec_btn).clicked() {
-                    tracing::info!("CLICK: تسجيل");
                     next_toolbar_menu = None;
                     let next_rec = !is_recording;
                     if let Some(s) = self.sessions.get_mut(&peer_id) {
@@ -1939,33 +2133,62 @@ impl DeskLinkApp {
                         peer_id: peer_id.clone(),
                         enable: next_rec,
                     });
-                    tracing::info!("DONE: تسجيل");
+                }
+
+                let sys_open = self
+                    .sessions
+                    .get(&peer_id)
+                    .map(|s| s.show_system_monitor)
+                    .unwrap_or(false);
+                if ui
+                    .add(
+                        egui::Button::new(ar("📊 النظام"))
+                            .fill(if sys_open {
+                                egui::Color32::from_rgba_unmultiplied(239, 68, 59, 36)
+                            } else {
+                                ui.visuals().widgets.inactive.bg_fill
+                            })
+                            .rounding(egui::Rounding::same(6.0))
+                            .min_size(egui::vec2(0.0, 26.0)),
+                    )
+                    .on_hover_text(ar("بيانات المعالج والذاكرة والتطبيقات المشغلة"))
+                    .clicked()
+                {
+                    next_toolbar_menu = None;
+                    let opening = !sys_open;
+                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                        s.show_system_monitor = opening;
+                    }
+                    if opening {
+                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                            peer_id: peer_id.clone(),
+                            msg: P2pControlMessage::GetSystemStatsRequest,
+                        });
+                    }
                 }
             }
 
             let chat_label = if unread_chat_count > 0 {
-                ar(&format!("الدردشة ({unread_chat_count})"))
+                ar(&format!("💬 الدردشة ({unread_chat_count})"))
             } else {
-                ar("الدردشة")
+                ar("💬 الدردشة")
             };
-            if ui.button(chat_label).clicked() {
-                tracing::info!("CLICK: الدردشة");
+            if ui
+                .add(
+                    egui::Button::new(chat_label)
+                        .rounding(egui::Rounding::same(6.0))
+                        .min_size(egui::vec2(0.0, 26.0)),
+                )
+                .clicked()
+            {
                 if let Some(s) = self.sessions.get_mut(&peer_id) {
                     s.show_chat_panel = !s.show_chat_panel;
                     if s.show_chat_panel {
                         s.unread_chat_count = 0;
                     }
                 }
-                tracing::info!("DONE: الدردشة");
             }
-
-            if permissions.allow_clipboard && ui.button(ar("الحافظة")).clicked() {
-                tracing::info!("CLICK: الحافظة");
-                if let Some(s) = self.sessions.get_mut(&peer_id) {
-                    s.show_clipboard_modal = !s.show_clipboard_modal;
-                }
-                tracing::info!("DONE: الحافظة");
-            }
+        });
         });
 
         self.active_toolbar_menu = next_toolbar_menu;
@@ -2163,7 +2386,10 @@ impl DeskLinkApp {
         }
 
         let modal_blocking_input = self.sessions.get(peer_id).map(|s| {
-            s.show_file_transfer_modal || s.show_clipboard_modal || s.show_chat_panel
+            s.show_file_transfer_modal
+                || s.show_clipboard_modal
+                || s.show_chat_panel
+                || s.show_system_monitor
         }).unwrap_or(false);
         if allow_input
             && !whiteboard_active
@@ -2752,6 +2978,125 @@ impl DeskLinkApp {
                 }
             }
 
+            if sess.show_system_monitor {
+                let mut open = true;
+                egui::Window::new(ar("📊 إدارة النظام والتطبيقات"))
+                    .open(&mut open)
+                    .default_size([640.0, 480.0])
+                    .resizable(true)
+                    .show(ctx, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button(ar("🔄 تحديث")).clicked() {
+                                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                    peer_id: active_peer.clone(),
+                                    msg: P2pControlMessage::GetSystemStatsRequest,
+                                });
+                            }
+                            ui.add(
+                                egui::TextEdit::singleline(&mut sess.process_search_query)
+                                    .hint_text(ar("🔍 بحث عن تطبيق أو PID..."))
+                                    .desired_width(240.0),
+                            );
+                        });
+                        ui.separator();
+
+                        if let Some(stats) = sess.remote_system_stats.clone() {
+                            ui.label(ar(&format!(
+                                "الجهاز: {}  |  النظام: {}",
+                                stats.hostname, stats.os_name
+                            )));
+                            ui.label(ar(&format!(
+                                "المعالج: {} ({} أنوية)",
+                                stats.cpu_name, stats.cpu_cores
+                            )));
+                            ui.add_space(4.0);
+
+                            let cpu_frac = (stats.cpu_usage_percent / 100.0).clamp(0.0, 1.0);
+                            ui.horizontal(|ui| {
+                                ui.label(ar(&format!(
+                                    "استخدام المعالج: {:.1}%",
+                                    stats.cpu_usage_percent
+                                )));
+                                ui.add(
+                                    egui::ProgressBar::new(cpu_frac)
+                                        .desired_width(260.0)
+                                        .show_percentage(),
+                                );
+                            });
+
+                            let mem_frac = if stats.ram_total_mb == 0 {
+                                0.0
+                            } else {
+                                (stats.ram_used_mb as f32 / stats.ram_total_mb as f32)
+                                    .clamp(0.0, 1.0)
+                            };
+                            ui.horizontal(|ui| {
+                                ui.label(ar(&format!(
+                                    "الذاكرة: {} / {} MB",
+                                    stats.ram_used_mb, stats.ram_total_mb
+                                )));
+                                ui.add(
+                                    egui::ProgressBar::new(mem_frac)
+                                        .desired_width(260.0)
+                                        .show_percentage(),
+                                );
+                            });
+
+                            ui.separator();
+                            let query = sess.process_search_query.trim().to_lowercase();
+                            let filtered: Vec<_> = stats
+                                .processes
+                                .iter()
+                                .filter(|p| {
+                                    query.is_empty()
+                                        || p.name.to_lowercase().contains(&query)
+                                        || p.pid.to_string().contains(&query)
+                                })
+                                .collect();
+                            ui.label(ar(&format!("التطبيقات المشغلة ({}):", filtered.len())));
+                            ui.add_space(4.0);
+
+                            egui::ScrollArea::vertical()
+                                .max_height(260.0)
+                                .show(ui, |ui| {
+                                    for proc in filtered {
+                                        ui.horizontal(|ui| {
+                                            ui.label(format!("[{}]", proc.pid));
+                                            ui.label(&proc.name);
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    let kill_btn = egui::Button::new(
+                                                        egui::RichText::new(ar("إنهاء"))
+                                                            .color(egui::Color32::WHITE),
+                                                    )
+                                                    .fill(ANYDESK_RED);
+                                                    if ui.add(kill_btn).clicked() {
+                                                        let _ = self.cmd_tx.send(
+                                                            UiCommand::SendControl {
+                                                                peer_id: active_peer.clone(),
+                                                                msg: P2pControlMessage::KillProcessRequest {
+                                                                    pid: proc.pid,
+                                                                },
+                                                            },
+                                                        );
+                                                    }
+                                                    ui.label(format!("{} MB", proc.memory_mb));
+                                                },
+                                            );
+                                        });
+                                        ui.separator();
+                                    }
+                                });
+                        } else {
+                            ui.label(ar("جاري جلب بيانات الجهاز والتطبيقات..."));
+                        }
+                    });
+                if !open {
+                    sess.show_system_monitor = false;
+                }
+            }
+
             if sess.show_file_transfer_modal {
                 let mut open = true;
                 egui::Window::new(ar("📁 مدير الملفات"))
@@ -3209,6 +3554,7 @@ impl DeskLinkApp {
             privacy_mode,
             whiteboard_active,
             keyboard_layout,
+            active_monitor,
         )) = self.sessions.get(&peer_id).map(|s| {
             (
                 s.permissions.clone(),
@@ -3219,6 +3565,7 @@ impl DeskLinkApp {
                 s.privacy_mode,
                 s.whiteboard_active,
                 s.keyboard_layout,
+                s.active_monitor,
             )
         })
         else {
@@ -3257,81 +3604,112 @@ impl DeskLinkApp {
                     })
                     .inner_margin(egui::Margin::same(12.0))
                     .show(ui, |ui| {
-                        ui.set_min_width(220.0);
+                        ui.set_min_width(275.0);
                         ui.horizontal(|ui| {
                             if ui.small_button("×").clicked() {
                                 close_menu = true;
                             }
                             ui.add_space(6.0);
                             let title = match menu {
-                                ToolbarMenu::Monitor => "تبديل الشاشة",
-                                ToolbarMenu::Actions => "إجراءات الجلسة",
-                                ToolbarMenu::Keyboard => "لوحة المفاتيح",
-                                ToolbarMenu::Display => "إعدادات العرض",
-                                ToolbarMenu::Permissions => "صلاحيات الجلسة",
-                                ToolbarMenu::Whiteboard => "اللوح الأبيض",
+                                ToolbarMenu::Display => "🖥 إعدادات العرض والشاشة",
+                                ToolbarMenu::Control => "🎮 إعدادات التحكم ولوحة المفاتيح",
+                                ToolbarMenu::Tools => "🧰 الأدوات والملفات",
+                                ToolbarMenu::Permissions => "🛡 صلاحيات الجلسة",
                             };
                             ui.strong(ar(title));
                         });
                         ui.separator();
 
                         match menu {
-                            ToolbarMenu::Monitor => {
-                                if ui.button(ar("تبديل الشاشة التالية")).clicked() {
-                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                        s.active_monitor =
-                                            if s.active_monitor >= 4 { 1 } else { s.active_monitor + 1 };
-                                    }
-                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                        peer_id: peer_id.clone(),
-                                        msg: P2pControlMessage::SwitchMonitor,
-                                    });
-                                    close_menu = true;
-                                }
-                            }
-                            ToolbarMenu::Actions => {
-                                if permissions.allow_input && permissions.allow_system_control {
-                                    if ui.button("Ctrl+Alt+Del").clicked() {
-                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                            peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::CtrlAltDel,
-                                        });
-                                        close_menu = true;
-                                    }
-                                    if ui.button(ar("قفل الجهاز البعيد")).clicked() {
-                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                            peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::LockSession,
-                                        });
-                                        close_menu = true;
-                                    }
-                                }
-                                if ui.button(ar("أخذ لقطة شاشة")).clicked() {
-                                    take_screenshot = true;
-                                    close_menu = true;
-                                }
-                                if permissions.allow_clipboard
-                                    && ui.button(ar("نافذة الحافظة")).clicked()
-                                {
-                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                        s.show_clipboard_modal = !s.show_clipboard_modal;
-                                    }
-                                    close_menu = true;
-                                }
-                            }
-                            ToolbarMenu::Keyboard => {
-                                for (mode, lbl) in [
-                                    (KeyboardLayoutMode::Translate, "ترجمة (Translate)"),
-                                    (KeyboardLayoutMode::Map1to1, "تطابق 1:1 (Map 1:1)"),
-                                    (KeyboardLayoutMode::Auto, "تلقائي (Auto)"),
-                                ] {
-                                    if ui.radio(keyboard_layout == mode, ar(lbl)).clicked() {
+                            ToolbarMenu::Display => {
+                                ui.strong(ar("الشاشات"));
+                                ui.horizontal(|ui| {
+                                    ui.label(ar(&format!("الشاشة الحالية: [{active_monitor}]")));
+                                    if ui.button(ar("تبديل الشاشة التالية")).clicked() {
                                         if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                            s.keyboard_layout = mode;
+                                            s.active_monitor = if s.active_monitor >= 4 {
+                                                1
+                                            } else {
+                                                s.active_monitor + 1
+                                            };
+                                        }
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::SwitchMonitor,
+                                        });
+                                        close_menu = true;
+                                    }
+                                });
+                                ui.separator();
+
+                                ui.strong(ar("وضع العرض"));
+                                for (mode, lbl) in [
+                                    (ScaleMode::Fit, "ملاءمة الشاشة"),
+                                    (ScaleMode::Stretch, "ملء الإطار"),
+                                    (ScaleMode::Original, "حجم أصلي 1:1"),
+                                ] {
+                                    if ui.radio(scale_mode == mode, ar(lbl)).clicked() {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.scale_mode = mode;
                                         }
                                     }
                                 }
+                                let mut fs = self.fullscreen_session;
+                                if ui.checkbox(&mut fs, ar("ملء الشاشة (F11)")).changed() {
+                                    self.fullscreen_session = fs;
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fs));
+                                }
                                 ui.separator();
+
+                                ui.strong(ar("جودة البث"));
+                                for (q, lbl) in [
+                                    (StreamQuality::Fast, "سريع (Fast)"),
+                                    (StreamQuality::Balanced, "متوازن (Balanced)"),
+                                    (StreamQuality::HighQuality, "دقة عالية (High / Crisp)"),
+                                ] {
+                                    if ui.radio(stream_quality == q, ar(lbl)).clicked() {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.stream_quality = q;
+                                        }
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::SetQuality(q),
+                                        });
+                                    }
+                                }
+                                ui.separator();
+
+                                if ui
+                                    .checkbox(
+                                        &mut self.storage.show_remote_cursor,
+                                        ar("إظهار مؤشر الماوس البعيد"),
+                                    )
+                                    .changed()
+                                {
+                                    self.storage.save();
+                                }
+                                if permissions.allow_input && permissions.allow_system_control {
+                                    let mut priv_m = privacy_mode;
+                                    if ui
+                                        .checkbox(&mut priv_m, ar("حجب الشاشة البعيدة (الخصوصية)"))
+                                        .changed()
+                                    {
+                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                            s.privacy_mode = priv_m;
+                                        }
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::SetPrivacyMode(priv_m),
+                                        });
+                                    }
+                                }
+                                ui.add_space(4.0);
+                                if ui.button(ar("📷 أخذ لقطة شاشة")).clicked() {
+                                    take_screenshot = true;
+                                    close_menu = true;
+                                }
+                            }
+                            ToolbarMenu::Control => {
                                 if permissions.allow_input {
                                     let mut enabled_mut = input_enabled;
                                     if ui
@@ -3362,76 +3740,190 @@ impl DeskLinkApp {
                                         });
                                         close_menu = true;
                                     }
-                                }
-                            }
-                            ToolbarMenu::Display => {
-                                ui.strong(ar("وضع العرض"));
-                                for (mode, lbl) in [
-                                    (ScaleMode::Fit, "ملاءمة الشاشة"),
-                                    (ScaleMode::Stretch, "ملء الإطار"),
-                                    (ScaleMode::Original, "الحجم الأصلي"),
-                                ] {
-                                    if ui.radio(scale_mode == mode, ar(lbl)).clicked() {
-                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                            s.scale_mode = mode;
+                                    ui.separator();
+
+                                    ui.strong(ar("تخطيط لوحة المفاتيح"));
+                                    for (mode, lbl) in [
+                                        (KeyboardLayoutMode::Translate, "ترجمة (Translate)"),
+                                        (KeyboardLayoutMode::Map1to1, "تطابق 1:1 (Map 1:1)"),
+                                        (KeyboardLayoutMode::Auto, "تلقائي (Auto)"),
+                                    ] {
+                                        if ui.radio(keyboard_layout == mode, ar(lbl)).clicked() {
+                                            if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                                s.keyboard_layout = mode;
+                                            }
                                         }
                                     }
-                                }
-                                let mut fs = self.fullscreen_session;
-                                if ui.checkbox(&mut fs, ar("ملء الشاشة")).changed() {
-                                    self.fullscreen_session = fs;
-                                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fs));
-                                }
-                                ui.separator();
-                                ui.strong(ar("جودة البث"));
-                                for (q, lbl) in [
-                                    (StreamQuality::Fast, "سريع (Fast)"),
-                                    (StreamQuality::Balanced, "متوازن (Balanced)"),
-                                    (StreamQuality::HighQuality, "دقة عالية (High)"),
-                                ] {
-                                    if ui.radio(stream_quality == q, ar(lbl)).clicked() {
-                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                            s.stream_quality = q;
-                                        }
+                                    ui.separator();
+
+                                    ui.strong(ar("اختصارات الويندوز والجلسة"));
+                                    let send_combo = |key: &str, mods: Modifiers| {
                                         let _ = self.cmd_tx.send(UiCommand::SendControl {
                                             peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::SetQuality(q),
+                                            msg: P2pControlMessage::Input(InputEvent::KeyDown {
+                                                key: key.to_string(),
+                                                modifiers: mods,
+                                            }),
+                                        });
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::Input(InputEvent::KeyUp {
+                                                key: key.to_string(),
+                                                modifiers: mods,
+                                            }),
+                                        });
+                                    };
+                                    let win_mod = Modifiers {
+                                        meta: true,
+                                        ..Default::default()
+                                    };
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.button("Win").clicked() {
+                                            send_combo("LWin", Modifiers::default());
+                                            close_menu = true;
+                                        }
+                                        if ui.button("Win + R").clicked() {
+                                            send_combo("r", win_mod);
+                                            close_menu = true;
+                                        }
+                                        if ui.button("Win + E").clicked() {
+                                            send_combo("e", win_mod);
+                                            close_menu = true;
+                                        }
+                                        if ui.button("Win + D").clicked() {
+                                            send_combo("d", win_mod);
+                                            close_menu = true;
+                                        }
+                                        if ui.button("Win + L").clicked() {
+                                            send_combo("l", win_mod);
+                                            close_menu = true;
+                                        }
+                                        if ui.button("Alt + Tab").clicked() {
+                                            send_combo(
+                                                "Tab",
+                                                Modifiers {
+                                                    alt: true,
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            close_menu = true;
+                                        }
+                                        if ui.button("Ctrl+Shift+Esc").clicked() {
+                                            send_combo(
+                                                "Escape",
+                                                Modifiers {
+                                                    ctrl: true,
+                                                    shift: true,
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            close_menu = true;
+                                        }
+                                    });
+                                    if permissions.allow_system_control {
+                                        ui.separator();
+                                        ui.strong(ar("أوامر النظام"));
+                                        ui.horizontal(|ui| {
+                                            if ui.button("Ctrl+Alt+Del").clicked() {
+                                                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                                    peer_id: peer_id.clone(),
+                                                    msg: P2pControlMessage::CtrlAltDel,
+                                                });
+                                                close_menu = true;
+                                            }
+                                            if ui.button(ar("🔒 قفل الجهاز البعيد")).clicked() {
+                                                let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                                    peer_id: peer_id.clone(),
+                                                    msg: P2pControlMessage::LockSession,
+                                                });
+                                                close_menu = true;
+                                            }
                                         });
                                     }
-                                }
-                                ui.separator();
-                                if ui
-                                    .checkbox(
-                                        &mut self.storage.show_remote_cursor,
-                                        ar("إظهار مؤشر الماوس البعيد"),
-                                    )
-                                    .changed()
-                                {
-                                    self.storage.save();
+                                } else {
+                                    ui.colored_label(
+                                        ANYDESK_RED,
+                                        ar("التحكم بالماوس ولوحة المفاتيح معطّل من المضيف."),
+                                    );
                                 }
                             }
-                            ToolbarMenu::Permissions => {
-                                ui.label(ar(&format!(
-                                    "التحكم: {}",
-                                    if permissions.allow_input { "مفعّل" } else { "معطّل" }
-                                )));
-                                ui.label(ar(&format!(
-                                    "الحافظة: {}",
-                                    if permissions.allow_clipboard { "مفعّل" } else { "معطّل" }
-                                )));
-                                ui.label(ar(&format!(
-                                    "نقل الملفات: {}",
-                                    if permissions.allow_file_transfer { "مفعّل" } else { "معطّل" }
-                                )));
-                                ui.label(ar(&format!(
-                                    "الصوت: {}",
-                                    if permissions.allow_audio { "مفعّل" } else { "معطّل" }
-                                )));
+                            ToolbarMenu::Tools => {
+                                if permissions.allow_file_transfer
+                                    && ui.button(ar("📁 مدير الملفات")).clicked()
+                                {
+                                    let (was_open, rem_empty, rem_dir) = self
+                                        .sessions
+                                        .get(&peer_id)
+                                        .map(|s| {
+                                            (
+                                                s.show_file_transfer_modal,
+                                                s.remote_entries.is_empty(),
+                                                s.remote_dir.clone(),
+                                            )
+                                        })
+                                        .unwrap_or((false, true, String::new()));
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.show_file_transfer_modal = !was_open;
+                                    }
+                                    if !was_open && rem_empty {
+                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                            peer_id: peer_id.clone(),
+                                            msg: P2pControlMessage::ListDirRequest {
+                                                path: rem_dir,
+                                            },
+                                        });
+                                    }
+                                    close_menu = true;
+                                }
+                                if permissions.allow_clipboard
+                                    && ui.button(ar("📋 مزامنة الحافظة")).clicked()
+                                {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.show_clipboard_modal = !s.show_clipboard_modal;
+                                    }
+                                    close_menu = true;
+                                }
+                                if ui.button(ar("💬 نافذة الدردشة")).clicked() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.show_chat_panel = !s.show_chat_panel;
+                                        if s.show_chat_panel {
+                                            s.unread_chat_count = 0;
+                                        }
+                                    }
+                                    close_menu = true;
+                                }
+                                if ui.button(ar("📊 إدارة النظام والتطبيقات")).clicked() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.show_system_monitor = true;
+                                    }
+                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                        peer_id: peer_id.clone(),
+                                        msg: P2pControlMessage::GetSystemStatsRequest,
+                                    });
+                                    close_menu = true;
+                                }
+                                ui.separator();
+                                let mut wb = whiteboard_active;
+                                if ui.checkbox(&mut wb, ar("✏ تفعيل اللوح الأبيض")).changed() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.whiteboard_active = wb;
+                                    }
+                                }
+                                if ui.button(ar("مسح رسومات اللوح")).clicked() {
+                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
+                                        s.whiteboard_strokes.clear();
+                                    }
+                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
+                                        peer_id: peer_id.clone(),
+                                        msg: P2pControlMessage::WhiteboardClear,
+                                    });
+                                    close_menu = true;
+                                }
                                 if permissions.allow_audio {
                                     ui.separator();
                                     let mut muted = audio_muted;
                                     if ui
-                                        .checkbox(&mut muted, ar("كتم صوت الجهاز البعيد"))
+                                        .checkbox(&mut muted, ar("🔇 كتم صوت الجهاز البعيد"))
                                         .changed()
                                     {
                                         if let Some(s) = self.sessions.get_mut(&peer_id) {
@@ -3443,39 +3935,25 @@ impl DeskLinkApp {
                                         });
                                     }
                                 }
-                                if permissions.allow_input && permissions.allow_system_control {
-                                    let mut priv_m = privacy_mode;
-                                    if ui
-                                        .checkbox(&mut priv_m, ar("حجب الشاشة البعيدة"))
-                                        .changed()
-                                    {
-                                        if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                            s.privacy_mode = priv_m;
-                                        }
-                                        let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                            peer_id: peer_id.clone(),
-                                            msg: P2pControlMessage::SetPrivacyMode(priv_m),
-                                        });
-                                    }
-                                }
                             }
-                            ToolbarMenu::Whiteboard => {
-                                let mut wb = whiteboard_active;
-                                if ui.checkbox(&mut wb, ar("تفعيل اللوح الأبيض")).changed() {
-                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                        s.whiteboard_active = wb;
-                                    }
-                                }
-                                if ui.button(ar("مسح الرسومات")).clicked() {
-                                    if let Some(s) = self.sessions.get_mut(&peer_id) {
-                                        s.whiteboard_strokes.clear();
-                                    }
-                                    let _ = self.cmd_tx.send(UiCommand::SendControl {
-                                        peer_id: peer_id.clone(),
-                                        msg: P2pControlMessage::WhiteboardClear,
+                            ToolbarMenu::Permissions => {
+                                let perm_row = |ui: &mut egui::Ui, label: &str, allowed: bool| {
+                                    ui.horizontal(|ui| {
+                                        ui.colored_label(
+                                            if allowed { STATUS_GREEN } else { STATUS_RED },
+                                            "●",
+                                        );
+                                        ui.label(ar(&format!(
+                                            "{label}: {}",
+                                            if allowed { "مفعّل" } else { "معطّل" }
+                                        )));
                                     });
-                                    close_menu = true;
-                                }
+                                };
+                                perm_row(ui, "التحكم بالماوس والكيبورد", permissions.allow_input);
+                                perm_row(ui, "مزامنة الحافظة", permissions.allow_clipboard);
+                                perm_row(ui, "نقل الملفات", permissions.allow_file_transfer);
+                                perm_row(ui, "نقل الصوت", permissions.allow_audio);
+                                perm_row(ui, "أوامر النظام", permissions.allow_system_control);
                             }
                         }
                     });

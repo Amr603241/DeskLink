@@ -27,9 +27,30 @@ impl StreamQuality {
         match self {
             StreamQuality::Fast => (24, 42),
             StreamQuality::Balanced => (20, 58),
-            StreamQuality::HighQuality => (20, 78),
+            StreamQuality::HighQuality => (20, 88),
         }
     }
+}
+
+/// Summary of a running process on the remote machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemProcessInfo {
+    pub pid: u32,
+    pub name: String,
+    pub memory_mb: u64,
+}
+
+/// Snapshot of remote machine hardware, resource usage, and running processes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemStats {
+    pub hostname: String,
+    pub os_name: String,
+    pub cpu_name: String,
+    pub cpu_cores: usize,
+    pub cpu_usage_percent: f32,
+    pub ram_used_mb: u64,
+    pub ram_total_mb: u64,
+    pub processes: Vec<SystemProcessInfo>,
 }
 
 /// Control-plane messages exchanged directly peer-to-peer (never through the signaling server).
@@ -81,6 +102,19 @@ pub enum P2pControlMessage {
         file_name: String,
         data: Vec<u8>,
     },
+
+    GetSystemStatsRequest,
+    SystemStatsResponse {
+        stats: SystemStats,
+    },
+    KillProcessRequest {
+        pid: u32,
+    },
+    KillProcessResponse {
+        pid: u32,
+        ok: bool,
+        message: String,
+    },
 }
 
 #[cfg(test)]
@@ -111,6 +145,29 @@ mod tests {
                 size: 0,
             }],
             error: None,
+        };
+        let json = serde_json::to_vec(&msg).unwrap();
+        let decoded: P2pControlMessage = serde_json::from_slice(&json).unwrap();
+        assert_eq!(msg, decoded);
+    }
+
+    #[test]
+    fn p2p_system_stats_roundtrip() {
+        let msg = P2pControlMessage::SystemStatsResponse {
+            stats: SystemStats {
+                hostname: "HOST-PC".into(),
+                os_name: "Windows".into(),
+                cpu_name: "Intel Core".into(),
+                cpu_cores: 8,
+                cpu_usage_percent: 34.5,
+                ram_used_mb: 8192,
+                ram_total_mb: 16384,
+                processes: vec![SystemProcessInfo {
+                    pid: 1234,
+                    name: "notepad.exe".into(),
+                    memory_mb: 24,
+                }],
+            },
         };
         let json = serde_json::to_vec(&msg).unwrap();
         let decoded: P2pControlMessage = serde_json::from_slice(&json).unwrap();

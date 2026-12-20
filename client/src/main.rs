@@ -9,10 +9,12 @@ mod discovery;
 mod icon;
 mod input_inject;
 mod license;
+mod net_auto;
 mod port_forward;
 mod recorder;
 mod settings_ui;
 mod storage;
+mod sys_info;
 mod wallpaper;
 mod webrtc_peer;
 

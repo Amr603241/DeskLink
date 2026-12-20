@@ -459,6 +459,14 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                         &mut sv.storage.lan_discovery_enabled,
                         ar("تفعيل اكتشاف الأجهزة في الشبكة المحلية"),
                     );
+                    ui.checkbox(
+                        &mut sv.storage.prefer_tailscale,
+                        ar("تفضيل Tailscale تلقائياً عند توفره"),
+                    );
+                    ui.checkbox(
+                        &mut sv.storage.auto_refresh_endpoints,
+                        ar("تحديث العنوان تلقائياً في الخلفية"),
+                    );
                     ui.add_space(12.0);
                     settings_card(ui).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -1002,5 +1010,9 @@ fn push_runtime_settings(storage: &ClientStorage, cmd_tx: &tokio_mpsc::Unbounded
         remote_printer_enabled: storage.remote_printer_enabled,
         selected_printer: storage.selected_printer.clone(),
         audio_output_device: storage.audio_output_device.clone(),
+    });
+    let _ = cmd_tx.send(UiCommand::SetNetworkPrefs {
+        prefer_tailscale: storage.prefer_tailscale,
+        auto_refresh_endpoints: storage.auto_refresh_endpoints,
     });
 }

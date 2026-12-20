@@ -70,6 +70,7 @@ mod win_input {
     const MOUSEEVENTF_VIRTUALDESK: u32 = 0x4000;
     const MOUSEEVENTF_ABSOLUTE: u32 = 0x8000;
 
+    const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
     const KEYEVENTF_KEYUP: u32 = 0x0002;
     const KEYEVENTF_UNICODE: u32 = 0x0004;
 
@@ -85,6 +86,7 @@ mod win_input {
     const VK_MENU: u16 = 0x12;
     const VK_ESCAPE: u16 = 0x1B;
     const VK_LWIN: u16 = 0x5B;
+    const VK_RWIN: u16 = 0x5C;
 
     #[link(name = "user32")]
     extern "system" {
@@ -206,13 +208,21 @@ mod win_input {
     }
 
     pub fn key_event(vk: u16, down: bool) -> u32 {
+        let is_extended = matches!(
+            vk,
+            VK_LWIN | VK_RWIN | 0x21..=0x28 | 0x2D | 0x2E
+        );
+        let mut dw_flags = if down { 0 } else { KEYEVENTF_KEYUP };
+        if is_extended {
+            dw_flags |= KEYEVENTF_EXTENDEDKEY;
+        }
         let input = Input {
             r#type: INPUT_KEYBOARD,
             u: InputUnion {
                 ki: KeybdInput {
                     w_vk: vk,
                     w_scan: 0,
-                    dw_flags: if down { 0 } else { KEYEVENTF_KEYUP },
+                    dw_flags,
                     time: 0,
                     dw_extra_info: 0,
                 },
@@ -250,7 +260,10 @@ mod win_input {
             "Control" => Some(VK_CONTROL),
             "Alt" => Some(VK_MENU),
             "Shift" => Some(VK_SHIFT),
-            "Meta" | "Super" => Some(VK_LWIN),
+            "Meta" | "meta" | "Super" | "super" | "LWin" | "lwin" | "Win" | "win" => {
+                Some(VK_LWIN)
+            }
+            "RWin" | "rwin" => Some(VK_RWIN),
             "ArrowUp" => Some(0x26),
             "ArrowDown" => Some(0x28),
             "ArrowLeft" => Some(0x25),
@@ -289,7 +302,7 @@ mod win_input {
     }
 
     pub fn release_all_keys() {
-        for vk in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN] {
+        for vk in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
             key_event(vk, false);
         }
         for btn in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
@@ -569,5 +582,14 @@ mod tests {
             win_input::norm_to_virtual_abs_with_metrics(-0.5, 2.0, 1920, 1080, 0, 0, 1920, 1080),
             (0, 65_535)
         );
+    }
+
+    #[test]
+    fn win_key_names_map_to_lwin_and_rwin() {
+        assert_eq!(win_input::name_to_vk("LWin"), Some(0x5B));
+        assert_eq!(win_input::name_to_vk("Win"), Some(0x5B));
+        assert_eq!(win_input::name_to_vk("Meta"), Some(0x5B));
+        assert_eq!(win_input::name_to_vk("Super"), Some(0x5B));
+        assert_eq!(win_input::name_to_vk("RWin"), Some(0x5C));
     }
 }

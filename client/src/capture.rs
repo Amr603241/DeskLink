@@ -67,7 +67,7 @@ pub fn spawn_capture_thread(
             let max_w: u32 = match quality_mode {
                 StreamQuality::Fast => 1024,
                 StreamQuality::Balanced => 1280,
-                StreamQuality::HighQuality => 1600,
+                StreamQuality::HighQuality => u32::MAX,
             };
             let frame_interval = Duration::from_secs_f64(1.0 / target_fps.max(1) as f64);
             let tick_start = Instant::now();

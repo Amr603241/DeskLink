@@ -8,7 +8,9 @@ use std::str::FromStr;
 use thiserror::Error;
 
 pub use input::{InputEvent, Modifiers, MouseButton};
-pub use p2p::{FileEntry, P2pControlMessage, StreamQuality, FILE_CHUNK_SIZE};
+pub use p2p::{
+    FileEntry, P2pControlMessage, StreamQuality, SystemProcessInfo, SystemStats, FILE_CHUNK_SIZE,
+};
 pub use signal::{ErrorCode, PermissionProfile, SessionPermissions, SignalMessage};
 
 /// Errors produced when validating or parsing protocol types.

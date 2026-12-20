@@ -106,6 +106,9 @@ where
         SignalMessage::Register {
             preferred_id,
             device_name,
+            lan_ip,
+            tailscale_ip,
+            tailscale_dns,
         } => {
             if let Some((existing_id, _, _)) = registered.as_ref() {
                 let ack = SignalMessage::Registered {
@@ -114,7 +117,10 @@ where
                 return send_json(ws_tx, &ack).await.is_ok();
             }
 
-            match state.register(preferred_id, device_name).await {
+            match state
+                .register(preferred_id, device_name, lan_ip, tailscale_ip, tailscale_dns)
+                .await
+            {
                 Ok((id, conn_id, rx)) => {
                     info!(%addr, %id, "Peer registered");
                     *registered = Some((id.clone(), conn_id, rx));
@@ -126,13 +132,47 @@ where
             }
         }
 
+        SignalMessage::UpdateEndpoints {
+            lan_ip,
+            tailscale_ip,
+            tailscale_dns,
+        } => {
+            if let Some((id, conn_id, _)) = registered.as_ref() {
+                state
+                    .update_endpoints(id, *conn_id, lan_ip, tailscale_ip, tailscale_dns)
+                    .await;
+            }
+            true
+        }
+
         SignalMessage::Ping => send_json(ws_tx, &SignalMessage::Pong).await.is_ok(),
-        SignalMessage::Pong | SignalMessage::PeersInfo { .. } => true,
+        SignalMessage::Pong
+        | SignalMessage::PeersInfo { .. }
+        | SignalMessage::PeerEndpoints { .. } => true,
         SignalMessage::DiscoverPeers => {
             let peers = state.list_peers().await;
             send_json(ws_tx, &SignalMessage::PeersInfo { peers })
                 .await
                 .is_ok()
+        }
+        SignalMessage::QueryPeer { target } => {
+            let found = state.get_peer_endpoints(&target).await;
+            let (found_flag, lan_ip, tailscale_ip, tailscale_dns) = match found {
+                Some((l, t, d)) => (true, l, t, d),
+                None => (false, None, None, None),
+            };
+            send_json(
+                ws_tx,
+                &SignalMessage::PeerEndpoints {
+                    id: target,
+                    found: found_flag,
+                    lan_ip,
+                    tailscale_ip,
+                    tailscale_dns,
+                },
+            )
+            .await
+            .is_ok()
         }
 
         other => {

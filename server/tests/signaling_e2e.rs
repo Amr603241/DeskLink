@@ -47,6 +47,9 @@ async fn full_signaling_handshake_e2e() {
         &SignalMessage::Register {
             preferred_id: None,
             device_name: "Host-PC".into(),
+            lan_ip: None,
+            tailscale_ip: None,
+            tailscale_dns: None,
         },
     )
     .await;
@@ -60,6 +63,9 @@ async fn full_signaling_handshake_e2e() {
         &SignalMessage::Register {
             preferred_id: None,
             device_name: "Viewer-PC".into(),
+            lan_ip: None,
+            tailscale_ip: None,
+            tailscale_dns: None,
         },
     )
     .await;
