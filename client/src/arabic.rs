@@ -47,11 +47,33 @@ fn shape_and_reorder_multiline(text: &str) -> String {
         let reshaped = arabic_reshape(line);
         let bidi = BidiInfo::new(&reshaped, Some(Level::rtl()));
         for para in &bidi.paragraphs {
-            let reordered = bidi.reorder_line(para, para.range.clone());
-            out.push_str(&reordered);
+            let (levels, runs) = bidi.visual_runs(para, para.range.clone());
+            for run in runs {
+                let run_str = &reshaped[run.clone()];
+                let is_rtl = levels.get(run.start).is_some_and(|l| l.is_rtl());
+                if is_rtl {
+                    for ch in run_str.chars().rev() {
+                        out.push(mirror_bidi_char(ch));
+                    }
+                } else {
+                    out.push_str(run_str);
+                }
+            }
         }
     }
     out
+}
+
+fn mirror_bidi_char(ch: char) -> char {
+    match ch {
+        '(' => ')',
+        ')' => '(',
+        '[' => ']',
+        ']' => '[',
+        '{' => '}',
+        '}' => '{',
+        _ => ch,
+    }
 }
 
 /// Returns `ar(ar_text)` when `lang == "ar"`, or `en_text` when `lang == "en"`.
@@ -89,6 +111,14 @@ mod tests {
         let once = ar("تم نسخ رقم المعرف إلى الحافظة");
         let twice = ar(&once);
         assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn parentheses_are_mirrored_in_rtl() {
+        let out = ar("حالة (اختبار) الشبكة");
+        let open_pos = out.find('(').expect("contains '('");
+        let close_pos = out.find(')').expect("contains ')'");
+        assert!(open_pos < close_pos, "visual '(' must precede ')' in {out:?}");
     }
 
     #[test]

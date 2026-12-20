@@ -1169,21 +1169,27 @@ impl DeskLinkApp {
                     } else {
                         egui::Color32::WHITE
                     };
+                    let input_border = if self.storage.dark_mode {
+                        egui::Color32::from_rgb(56, 60, 70)
+                    } else {
+                        egui::Color32::from_rgb(212, 216, 224)
+                    };
 
                     let can_connect = matches!(self.server_status, ServerStatus::Connected(_));
-                    let avail_w = (ui.available_width() - 210.0).max(160.0);
+                    let avail_w = (ui.available_width() - 285.0).max(150.0);
 
                     egui::Frame::none()
                         .fill(input_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, input_border))
                         .rounding(egui::Rounding::same(6.0))
-                        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                        .inner_margin(egui::Margin::symmetric(10.0, 5.0))
                         .show(ui, |ui| {
                             ui.set_width(avail_w);
                             let resp = ui.add(
                                 egui::TextEdit::singleline(&mut self.remote_id_input)
                                     .frame(false)
                                     .desired_width(avail_w)
-                                    .hint_text(ar("أدخل معرف الجهاز البعيد أو اضغط للاتصال...")),
+                                    .hint_text(ar("أدخل معرف الجهاز (9 أرقام) أو رابط دعوة DeskLink...")),
                             );
                             if resp.lost_focus()
                                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -1194,28 +1200,31 @@ impl DeskLinkApp {
                         });
 
                     let arrow_btn = egui::Button::new(
-                        egui::RichText::new("→")
-                            .size(16.0)
+                        egui::RichText::new(ar("→ اتصال"))
+                            .size(13.0)
                             .strong()
                             .color(egui::Color32::WHITE),
                     )
                     .fill(ANYDESK_RED)
-                    .rounding(egui::Rounding::same(6.0));
+                    .rounding(egui::Rounding::same(6.0))
+                    .min_size(egui::vec2(82.0, 28.0));
                     if ui
                         .add_enabled(can_connect, arrow_btn)
-                        .on_hover_text(ar("اتصال"))
+                        .on_hover_text(ar("اتصال سريع بالمعرّف"))
                         .clicked()
                     {
                         self.trigger_connect_from_bar(false);
                     }
 
                     let smart_btn = egui::Button::new(
-                        egui::RichText::new(ar("اتصال ذكي من أي مكان"))
-                            .size(12.0)
+                        egui::RichText::new(ar("⚡ اتصال ذكي"))
+                            .size(12.5)
+                            .strong()
                             .color(egui::Color32::WHITE),
                     )
-                    .fill(egui::Color32::from_rgb(38, 128, 72))
-                    .rounding(egui::Rounding::same(6.0));
+                    .fill(egui::Color32::from_rgb(34, 139, 84))
+                    .rounding(egui::Rounding::same(6.0))
+                    .min_size(egui::vec2(104.0, 28.0));
                     if ui
                         .add_enabled(can_connect, smart_btn)
                         .on_hover_text(ar("يفحص ويختار أسرع مسار تلقائياً (LAN / Tailscale / P2P / Relay)"))
@@ -1225,7 +1234,12 @@ impl DeskLinkApp {
                     }
 
                     if ui
-                        .add_enabled(can_connect, egui::Button::new("🔑"))
+                        .add_enabled(
+                            can_connect,
+                            egui::Button::new("🔑")
+                                .rounding(egui::Rounding::same(6.0))
+                                .min_size(egui::vec2(32.0, 28.0)),
+                        )
                         .on_hover_text(ar("اتصال بكلمة مرور الوصول غير المراقب"))
                         .clicked()
                     {
@@ -1284,134 +1298,156 @@ impl DeskLinkApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(16.0);
 
-            // 1. Centered "Your Address" Hero Strip (matching AnyDesk 7 screenshot)
+            // 1. Centered "Your Address" & Network Hero Card
+            let hero_w = (ui.available_width() - 32.0).clamp(320.0, 680.0);
             ui.vertical_centered(|ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(((ui.available_width() - 440.0) / 2.0).max(0.0));
-                    ui.label(
-                        egui::RichText::new(tr(
-                            &self.storage.language,
-                            "عنوان جهازك",
-                            "Your Address",
-                        ))
-                        .size(14.0)
-                        .color(egui::Color32::GRAY),
-                    );
-                    ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(card_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, card_border))
+                    .rounding(egui::Rounding::same(10.0))
+                    .inner_margin(egui::Margin::symmetric(20.0, 14.0))
+                    .show(ui, |ui| {
+                        ui.set_width(hero_w);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(tr(
+                                    &self.storage.language,
+                                    "عنوان جهازك",
+                                    "Your Address",
+                                ))
+                                .size(14.0)
+                                .color(egui::Color32::GRAY),
+                            );
+                            ui.add_space(10.0);
 
-                    if let ServerStatus::Connected(id) = &self.server_status {
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(id.formatted())
+                            if let ServerStatus::Connected(id) = &self.server_status {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new(id.formatted())
+                                                .size(32.0)
+                                                .strong()
+                                                .color(ANYDESK_RED),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .on_hover_text(ar("انقر لنسخ المعرف"))
+                                    .clicked()
+                                {
+                                    ctx.copy_text(id.as_str().to_string());
+                                    self.status_banner = Some("تم نسخ رقم المعرف إلى الحافظة".into());
+                                }
+                            } else {
+                                ui.label(
+                                    egui::RichText::new("--- --- ---")
                                         .size(32.0)
                                         .strong()
-                                        .color(ANYDESK_RED),
-                                )
-                                .frame(false),
-                            )
-                            .on_hover_text(ar("انقر لنسخ المعرف"))
-                            .clicked()
-                        {
-                            ctx.copy_text(id.as_str().to_string());
-                            self.status_banner = Some("تم نسخ رقم المعرف إلى الحافظة".into());
-                        }
-                    } else {
-                        ui.label(
-                            egui::RichText::new("--- --- ---")
-                                .size(32.0)
-                                .strong()
-                                .color(egui::Color32::GRAY),
-                        );
-                    }
-
-                    ui.add_space(6.0);
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("i")
-                                    .size(12.0)
-                                    .color(egui::Color32::GRAY),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text(ar("إعدادات الأمان وكلمة المرور"))
-                        .clicked()
-                    {
-                        self.new_unattended_password.clear();
-                        self.show_password_modal = true;
-                    }
-
-                    ui.add_space(6.0);
-                    let invite_btn = egui::Button::new(
-                        egui::RichText::new(tr(&self.storage.language, "دعوة", "Invite"))
-                            .color(ANYDESK_RED)
-                            .size(12.5),
-                    )
-                    .fill(egui::Color32::TRANSPARENT)
-                    .stroke(egui::Stroke::new(1.0_f32, ANYDESK_RED))
-                    .rounding(egui::Rounding::same(3.0))
-                    .min_size(egui::vec2(64.0, 26.0));
-                    if ui.add(invite_btn).clicked() {
-                        if let ServerStatus::Connected(id) = &self.server_status {
-                            let link = build_invite_link(id, &self.network_endpoints);
-                            ctx.copy_text(link);
-                            self.status_banner = Some("تم نسخ رابط الدعوة السريع إلى الحافظة".into());
-                        }
-                    }
-                });
-
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(((ui.available_width() - 460.0) / 2.0).max(0.0));
-                    if self.network_endpoints.tailscale_running {
-                        let ts_ip = self
-                            .network_endpoints
-                            .tailscale_ip
-                            .as_deref()
-                            .unwrap_or("100.x.x.x");
-                        ui.colored_label(
-                            STATUS_GREEN,
-                            ar(&format!("● Tailscale: متصل ({ts_ip})")),
-                        );
-                        ui.add_space(6.0);
-                        if ui.button(ar("نسخ عنوان الاتصال")).clicked() {
-                            if let ServerStatus::Connected(id) = &self.server_status {
-                                let link = build_invite_link(id, &self.network_endpoints);
-                                ctx.copy_text(link);
-                                self.status_banner = Some("تم نسخ عنوان الاتصال السريع إلى الحافظة".into());
-                            } else {
-                                ctx.copy_text(ts_ip.to_string());
-                                self.status_banner = Some(format!("تم نسخ عنوان Tailscale: {ts_ip}"));
+                                        .color(egui::Color32::GRAY),
+                                );
                             }
-                        }
-                    } else {
-                        ui.colored_label(
-                            egui::Color32::GRAY,
-                            ar("● Tailscale: غير متصل"),
-                        );
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let invite_btn = egui::Button::new(
+                                    egui::RichText::new(tr(&self.storage.language, "🔗 دعوة", "Invite"))
+                                        .color(ANYDESK_RED)
+                                        .size(12.5),
+                                )
+                                .fill(egui::Color32::TRANSPARENT)
+                                .stroke(egui::Stroke::new(1.0_f32, ANYDESK_RED))
+                                .rounding(egui::Rounding::same(6.0))
+                                .min_size(egui::vec2(72.0, 28.0));
+                                if ui.add(invite_btn).clicked() {
+                                    if let ServerStatus::Connected(id) = &self.server_status {
+                                        let link = build_invite_link(id, &self.network_endpoints);
+                                        ctx.copy_text(link);
+                                        self.status_banner = Some("تم نسخ رابط الدعوة السريع إلى الحافظة".into());
+                                    }
+                                }
+
+                                if ui
+                                    .add(
+                                        egui::Button::new(ar("🔒 الأمان"))
+                                            .rounding(egui::Rounding::same(6.0))
+                                            .min_size(egui::vec2(68.0, 28.0)),
+                                    )
+                                    .on_hover_text(ar("إعدادات الأمان وكلمة المرور"))
+                                    .clicked()
+                                {
+                                    self.new_unattended_password.clear();
+                                    self.show_password_modal = true;
+                                }
+                            });
+                        });
+
+                        ui.add_space(8.0);
+                        ui.separator();
                         ui.add_space(6.0);
-                        let lbl = if self.tailscale_connecting {
-                            ar("جاري ربط Tailscale...")
-                        } else {
-                            ar("ربط Tailscale تلقائياً")
-                        };
-                        if ui
-                            .add_enabled(!self.tailscale_connecting, egui::Button::new(lbl))
-                            .clicked()
-                        {
-                            self.tailscale_connecting = true;
-                            let _ = self.cmd_tx.send(UiCommand::ConnectTailscaleOneClick);
-                        }
-                    }
-                    if ui
-                        .button("↻")
-                        .on_hover_text(ar("إعادة فحص الشبكة وTailscale"))
-                        .clicked()
-                    {
-                        let _ = self.cmd_tx.send(UiCommand::RefreshNetworkEndpoints);
-                    }
-                });
+
+                        ui.horizontal_wrapped(|ui| {
+                            let (srv_col, srv_txt) = match &self.server_status {
+                                ServerStatus::Connected(_) => (STATUS_GREEN, "● الخادم: متصل"),
+                                ServerStatus::Connecting => (STATUS_YELLOW, "● الخادم: جاري الاتصال..."),
+                                ServerStatus::Disconnected => (STATUS_RED, "● الخادم: غير متصل"),
+                            };
+                            ui.colored_label(srv_col, ar(srv_txt));
+                            ui.separator();
+
+                            if self.network_endpoints.tailscale_running {
+                                let ts_ip = self
+                                    .network_endpoints
+                                    .tailscale_ip
+                                    .as_deref()
+                                    .unwrap_or("100.x.x.x");
+                                ui.colored_label(
+                                    STATUS_GREEN,
+                                    ar(&format!("● Tailscale: متصل ({ts_ip})")),
+                                );
+                                if ui
+                                    .add(
+                                        egui::Button::new(ar("نسخ عنوان الاتصال"))
+                                            .rounding(egui::Rounding::same(6.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    if let ServerStatus::Connected(id) = &self.server_status {
+                                        let link = build_invite_link(id, &self.network_endpoints);
+                                        ctx.copy_text(link);
+                                        self.status_banner = Some("تم نسخ عنوان الاتصال السريع إلى الحافظة".into());
+                                    } else {
+                                        ctx.copy_text(ts_ip.to_string());
+                                        self.status_banner = Some(format!("تم نسخ عنوان Tailscale: {ts_ip}"));
+                                    }
+                                }
+                            } else {
+                                ui.colored_label(
+                                    egui::Color32::GRAY,
+                                    ar("● Tailscale: غير متصل"),
+                                );
+                                let lbl = if self.tailscale_connecting {
+                                    ar("جاري ربط Tailscale...")
+                                } else {
+                                    ar("ربط Tailscale تلقائياً")
+                                };
+                                if ui
+                                    .add_enabled(
+                                        !self.tailscale_connecting,
+                                        egui::Button::new(lbl).rounding(egui::Rounding::same(6.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.tailscale_connecting = true;
+                                    let _ = self.cmd_tx.send(UiCommand::ConnectTailscaleOneClick);
+                                }
+                            }
+                            if ui
+                                .add(egui::Button::new("↻").rounding(egui::Rounding::same(6.0)))
+                                .on_hover_text(ar("إعادة فحص الشبكة وTailscale"))
+                                .clicked()
+                            {
+                                let _ = self.cmd_tx.send(UiCommand::RefreshNetworkEndpoints);
+                            }
+                        });
+                    });
             });
 
             ui.add_space(16.0);
@@ -4305,9 +4341,26 @@ fn configure_fonts(ctx: &egui::Context) {
 
 fn apply_anydesk_theme(ctx: &egui::Context, dark_mode: bool) {
     let mut visuals = if dark_mode {
-        egui::Visuals::dark()
+        let mut v = egui::Visuals::dark();
+        v.window_fill = egui::Color32::from_rgb(22, 24, 29);
+        v.panel_fill = egui::Color32::from_rgb(26, 29, 36);
+        v.faint_bg_color = egui::Color32::from_rgb(32, 36, 44);
+        v.extreme_bg_color = egui::Color32::from_rgb(18, 20, 25);
+        v.widgets.inactive.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(56, 60, 72));
+        v.widgets.hovered.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(95, 102, 120));
+        v
     } else {
-        egui::Visuals::light()
+        let mut v = egui::Visuals::light();
+        v.window_fill = egui::Color32::from_rgb(246, 247, 250);
+        v.panel_fill = egui::Color32::from_rgb(255, 255, 255);
+        v.faint_bg_color = egui::Color32::from_rgb(240, 242, 246);
+        v.widgets.inactive.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(212, 216, 224));
+        v.widgets.hovered.bg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(165, 172, 186));
+        v
     };
     visuals.widgets.noninteractive.rounding = egui::Rounding::same(6.0);
     visuals.widgets.inactive.rounding = egui::Rounding::same(6.0);
@@ -4315,6 +4368,11 @@ fn apply_anydesk_theme(ctx: &egui::Context, dark_mode: bool) {
     visuals.widgets.active.rounding = egui::Rounding::same(6.0);
     visuals.selection.bg_fill = ANYDESK_RED;
     ctx.set_visuals(visuals);
+
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(10.0, 5.0);
+    ctx.set_style(style);
 }
 
 fn egui_key_name(key: egui::Key) -> Option<String> {

@@ -423,50 +423,68 @@ pub fn render_settings_tab(ui: &mut egui::Ui, ctx: &egui::Context, sv: SettingsV
                 }
 
                 SettingsSection::Connection => {
-                    egui::Grid::new("conn_settings_grid")
-                        .num_columns(2)
-                        .spacing([10.0, 8.0])
-                        .show(ui, |ui| {
-                            ui.label(ar("خادم الإشارة:"));
-                            ui.text_edit_singleline(&mut sv.storage.server_url);
-                            ui.end_row();
+                    settings_card(ui).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.strong(ar("خادم الإشارة و STUN / TURN"));
+                        ui.add_space(6.0);
+                        egui::Grid::new("conn_settings_grid")
+                            .num_columns(2)
+                            .spacing([12.0, 8.0])
+                            .show(ui, |ui| {
+                                ui.label(ar("خادم الإشارة:"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut sv.storage.server_url)
+                                        .desired_width(320.0),
+                                );
+                                ui.end_row();
 
-                            ui.label("STUN:");
-                            ui.text_edit_singleline(&mut sv.storage.stun_server);
-                            ui.end_row();
+                                ui.label("STUN:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut sv.storage.stun_server)
+                                        .desired_width(320.0),
+                                );
+                                ui.end_row();
 
-                            ui.label("TURN:");
-                            ui.text_edit_singleline(&mut sv.storage.turn_server);
-                            ui.end_row();
+                                ui.label("TURN:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut sv.storage.turn_server)
+                                        .desired_width(320.0),
+                                );
+                                ui.end_row();
 
-                            ui.label(ar("مستخدم TURN:"));
-                            ui.text_edit_singleline(&mut sv.storage.turn_username);
-                            ui.end_row();
+                                ui.label(ar("مستخدم TURN:"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut sv.storage.turn_username)
+                                        .desired_width(320.0),
+                                );
+                                ui.end_row();
 
-                            ui.label(ar("كلمة مرور TURN:"));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut sv.storage.turn_password)
-                                    .password(true),
-                            );
-                            ui.end_row();
-                        });
-                    ui.add_space(8.0);
-                    ui.checkbox(
-                        &mut sv.storage.direct_p2p_enabled,
-                        ar("تفعيل الاتصال المباشر عبر الشبكة"),
-                    );
-                    ui.checkbox(
-                        &mut sv.storage.lan_discovery_enabled,
-                        ar("تفعيل اكتشاف الأجهزة في الشبكة المحلية"),
-                    );
-                    ui.checkbox(
-                        &mut sv.storage.prefer_tailscale,
-                        ar("تفضيل Tailscale تلقائياً عند توفره"),
-                    );
-                    ui.checkbox(
-                        &mut sv.storage.auto_refresh_endpoints,
-                        ar("تحديث العنوان تلقائياً في الخلفية"),
-                    );
+                                ui.label(ar("كلمة مرور TURN:"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut sv.storage.turn_password)
+                                        .password(true)
+                                        .desired_width(320.0),
+                                );
+                                ui.end_row();
+                            });
+                        ui.add_space(8.0);
+                        ui.checkbox(
+                            &mut sv.storage.direct_p2p_enabled,
+                            ar("تفعيل الاتصال المباشر عبر الشبكة"),
+                        );
+                        ui.checkbox(
+                            &mut sv.storage.lan_discovery_enabled,
+                            ar("تفعيل اكتشاف الأجهزة في الشبكة المحلية"),
+                        );
+                        ui.checkbox(
+                            &mut sv.storage.prefer_tailscale,
+                            ar("تفضيل Tailscale تلقائياً عند توفره"),
+                        );
+                        ui.checkbox(
+                            &mut sv.storage.auto_refresh_endpoints,
+                            ar("تحديث العنوان تلقائياً في الخلفية"),
+                        );
+                    });
                     ui.add_space(12.0);
                     settings_card(ui).show(ui, |ui| {
                         ui.set_width(ui.available_width());
