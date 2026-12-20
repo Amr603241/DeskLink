@@ -16,13 +16,26 @@
 
 ---
 
-## التحميل المباشر لجميع المنصات (Downloads)
+## التحميل والتثبيت السريع (Download & Install)
 
-| المنصة (Platform) | الحزمة الجاهزة (Release Asset) | رابط التحميل |
-| :--- | :--- | :--- |
-| **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل مباشر (.exe)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink.exe) · [حزمة ZIP](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-windows-x64.zip) |
-| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل مباشر (.tar.gz)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-linux-x64.tar.gz) |
-| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل مباشر (.apk)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk) |
+### التثبيت التلقائي بضغطة واحدة (1-Click Install)
+
+- **Windows (PowerShell):** يثبّت البرنامج في `%LOCALAPPDATA%\DeskLink` وينشئ اختصاراً على سطح المكتب وقائمة ابدأ ويشغّله تلقائياً:
+  ```powershell
+  irm https://raw.githubusercontent.com/Amr603241/DeskLink/main/install.ps1 | iex
+  ```
+- **Linux (Ubuntu / Debian):** يثبّت الحزمة في `~/.local/bin` ويضيف أيقونة في قائمة التطبيقات:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Amr603241/DeskLink/main/install.sh | bash
+  ```
+
+### التحميل المباشر للحزم (Direct Downloads)
+
+| المنصة (Platform) | الحزمة الجاهزة (Release Asset) | رابط التحميل | طريقة التشغيل |
+| :--- | :--- | :--- | :--- |
+| **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل مباشر (.exe)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink.exe) · [حزمة ZIP](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-windows-x64.zip) | يعمل مباشرة (Portable) مع خيار تثبيت بضغطة زر داخل البرنامج |
+| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل مباشر (.tar.gz)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-linux-x64.tar.gz) | فك الضغط وشغّل `./DeskLink` |
+| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل مباشر (.apk)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk) | ثبّت الـ APK مباشرة على الهاتف (يكتشف الأجهزة تلقائياً على Wi-Fi) |
 
 > **تشغيل فوري على الهاتف:** يقدّم خادم `DeskLink` واجهة تحكم WebRTC متجاوبة مدمجة ([mobile.html](server/static/mobile.html)) بمجرد فتح عنوان الخادم `http://<SERVER_IP>:9000` في متصفح الهاتف أو عبر تطبيق `DeskLink-android.apk`.
 
