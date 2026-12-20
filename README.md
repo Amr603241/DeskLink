@@ -23,10 +23,10 @@
 | المنصة (Platform) | الحزمة الجاهزة (Release Asset) | رابط التحميل |
 | :--- | :--- | :--- |
 | **Windows (64-bit)** | `DeskLink.exe` / `DeskLink-windows-x64.zip` | [تحميل مباشر (.exe)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink.exe) · [حزمة ZIP](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-windows-x64.zip) |
-| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل لـ Linux](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-linux-x64.tar.gz) |
-| **macOS** | `DeskLink-macos.tar.gz` | [تحميل لـ macOS](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-macos.tar.gz) |
-| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل لـ Android](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk) |
-| **iPhone (iOS)** | `DeskLink-ios-unsigned.ipa` + واجهة Safari PWA | [تحميل لـ iPhone](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-ios-unsigned.ipa) |
+| **Linux (x86_64)** | `DeskLink-linux-x64.tar.gz` | [تحميل مباشر (.tar.gz)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-linux-x64.tar.gz) |
+| **Android** | `DeskLink-android.apk` + واجهة WebRTC PWA | [تحميل مباشر (.apk)](https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk) |
+| **macOS** | `DeskLink-macos.tar.gz` *(يتطلب بناءً على macOS)* | [صفحة الإصدارات](https://github.com/Amr603241/DeskLink/releases/latest) |
+| **iPhone (iOS)** | واجهة Safari PWA الفورية + `DeskLink-ios-unsigned.ipa` *(يتطلب Xcode)* | [صفحة الإصدارات](https://github.com/Amr603241/DeskLink/releases/latest) |
 
 > **تشغيل فوري على الهاتف (Android & iPhone):** يقدّم خادم `DeskLink` واجهة تحكم WebRTC متجاوبة مدمجة ([mobile.html](server/static/mobile.html)) بمجرد فتح عنوان الخادم `http://<SERVER_IP>:9000` في متصفح الهاتف أو عبر تطبيق `mobile/`.
 
@@ -39,9 +39,9 @@
 | **الاتصال الذكي من أي مكان** | اختيار المسار الأسرع تلقائياً: **LAN ← Tailscale (`100.x.x.x`) ← WebRTC P2P ← TURN/Relay**، مع ربط Tailscale تلقائي بضغطة زر وروابط دعوة سريعة `desklink://connect?...`. |
 | **واجهة ثنائية اللغة وتصميم عصري** | واجهة **عربية RTL** سليمة التشكيل والأقواس و**إنجليزية LTR** مع ثيمين فاتح وداكن وشريط تحكم منظّم (`العرض`، `التحكم`، `الأدوات`، `الصلاحيات`). |
 | **تعدد الجلسات المستقلة** | فتح عدة جلسات تحكم متزامنة في تبويبات مستقلة (`+`) مع عزل الحالة وعدم استهلاك الـ GPU للتبويبات الخلفية، وضبط الحد الأقصى حسب الترخيص (`max_sessions`). |
-| **البث والتحكم العالي الدقة** | وضع **`دقة عالية (High / Crisp)`** بدقة أصلية `100%` وجودة `88`، دعم كامل لزر **`Win`** واختصاراته (`Win+R`, `Win+E`, `Win+D`, `Win+L`, `Alt+Tab`, `Ctrl+Shift+Esc`)، ومعدل تحديث خامة حتى `60 FPS` مع حماية Backpressure. |
-| **إدارة النظام والأدوات** | **مراقب النظام والعمليات** (نسبة المعالج، الذاكرة، وإنهاء التطبيقات عن بُعد)، **نقل الملفات**، **الصوت عن بُعد**، **الحافظة**، **الدردشة**، **اللوح الأبيض**، **تسجيل الجلسات**، و**Wake-On-LAN**. |
-| **الأمان والترخيص (`Ed25519`)** | وصول غير مراقب (`SHA-256`)، قائمة التحكم بالوصول (**ACL**)، **وضع الخصوصية**، وترخيص موقّع رقمياً بـ **Ed25519** مع بصمة الجهاز **HWID** واستيراد ملفات الترخيص أوفلاين. |
+| **البث والتحكم العالي الدقة** | وضع **`دقة عالية (High / Crisp)`** بدقة أصلية `100%`، تخطي الإطارات الساكنة (`Frame Diff`) لتقليل استهلاك المعالج والشبكة، دعم كامل لزر **`Win`** واختصاراته، ومعدل تحديث خامة حتى `60 FPS`. |
+| **إدارة النظام والأدوات** | **شارة الجودة الحية (HUD)** مع `Ping ms` و`FPS` الفعلي، **مراقب النظام والعمليات**، **السبورة التفاعلية (Live Annotation)**، **دفتر العناوين والمفضلة**، **نقل الملفات**، **الصوت والحافظة والدردشة**، **سجل الجلسات (CSV)**، و**Wake-On-LAN**. |
+| **الأمان والترخيص (`Ed25519`)** | وصول غير مراقب محمي بـ **`Argon2id` (مع Salt)** وحماية ضد التخمين (**Rate Limiting**)، قائمة التحكم بالوصول (**ACL**)، **وضع الخصوصية**، وترخيص موقّع رقمياً بـ **Ed25519** مع بصمة الجهاز **HWID**. |
 
 ---
 
@@ -72,11 +72,21 @@ cargo build --workspace --release --offline
 ```bash
 sudo apt-get update && sudo apt-get install -y \
   libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libssl-dev libgtk-3-dev libasound2-dev \
-  libx11-dev libxrandr-dev libxi-dev libxext-dev libxfixes-dev \
-  libxtst-dev libwayland-dev pkg-config
+  libxcb-randr0-dev libxkbcommon-dev libssl-dev libgtk-3-dev \
+  libasound2-dev libx11-dev libxrandr-dev libxi-dev libxext-dev \
+  libxfixes-dev libxtst-dev libxdo-dev libwayland-dev pkg-config
 cargo build --workspace --release
 ```
+
+---
+
+## هيكل المشروع (Project Structure)
+
+- **`client/`**: تطبيق سطح المكتب (`DeskLink` و`keygen`) بواجهة `eframe/egui` ووحدات `ui/` و`bridge/` و`capture.rs` و`input_inject.rs`.
+- **`server/`**: خادم الإشارة WebSocket وواجهة الهاتف المدمجة ([mobile.html](server/static/mobile.html)).
+- **`common/`**: البروتوكول المشترك (`SignalMessage`، `P2pControlMessage`، `InputEvent`).
+- **`mobile/`**: مشروع تطبيق الهاتف (Flutter / WebView).
+- **`deploy/`**: ملفات النشر الجاهزة عبر Docker + Caddy + coturn ([دليل النشر](deploy/README.md)).
 
 ### macOS
 ```bash
