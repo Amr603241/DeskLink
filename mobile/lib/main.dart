@@ -58,6 +58,9 @@ class _DeskLinkHomeScreenState extends State<DeskLinkHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isAr = Localizations.maybeLocaleOf(context)?.languageCode == 'ar' ||
+        WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ar';
+
     if (_webCtrl != null && _activeUrl != null) {
       return Scaffold(
         appBar: AppBar(
@@ -81,7 +84,7 @@ class _DeskLinkHomeScreenState extends State<DeskLinkHomeScreen> {
     }
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         appBar: AppBar(title: const Text('DeskLink Mobile')),
         body: Center(
@@ -96,17 +99,19 @@ class _DeskLinkHomeScreenState extends State<DeskLinkHomeScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'الاتصال بخادم DeskLink',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      Text(
+                        isAr ? 'الاتصال بخادم DeskLink' : 'Connect to DeskLink Server',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _serverCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'عنوان السيرفر (LAN / Tailscale / VPS)',
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'عنوان السيرفر (LAN / Tailscale / VPS)'
+                              : 'Server URL (LAN / Tailscale / VPS)',
                           hintText: 'http://192.168.1.10:9000',
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -116,7 +121,7 @@ class _DeskLinkHomeScreenState extends State<DeskLinkHomeScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
                         onPressed: _openClient,
-                        child: const Text('فتح واجهة التحكم'),
+                        child: Text(isAr ? 'فتح واجهة التحكم' : 'Open Remote Control'),
                       ),
                     ],
                   ),

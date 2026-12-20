@@ -16,6 +16,9 @@ vendor_key.txt
 *.pem
 *.key
 *.lic
+mobile/android-native/build/
+*.apk
+*.jks
 .agents/
 .claude/
 .continue/

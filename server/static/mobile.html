@@ -9,81 +9,104 @@
   <style>
     :root {
       --red:#ef443b; --red-dark:#d6352d; --bg:#f3f4f6; --card:#ffffff; --card2:#f8fafc;
-      --border:#e2e8f0; --txt:#1e293b; --muted:#64748b; --green:#22c55e;
+      --border:#e2e8f0; --txt:#0f172a; --muted:#475569; --green:#16a34a; --danger-bg:#fee2e2; --danger-txt:#991b1b;
     }
     body.dark {
-      --bg:#12141a; --card:#1b1e27; --card2:#232734; --border:#2d3240; --txt:#f1f3f8; --muted:#9aa1b2;
+      --bg:#12141a; --card:#1b1e27; --card2:#232734; --border:#2d3240; --txt:#f1f3f8; --muted:#9aa1b2; --green:#22c55e; --danger-bg:#7f1d1d; --danger-txt:#fecaca;
     }
     * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,sans-serif; background:var(--bg); color:var(--txt); min-height:100dvh; display:flex; flex-direction:column; }
 
-    /* Top Red AppBar like AnyDesk */
+    /* Top Red AppBar */
     header { background:var(--red); color:#fff; height:54px; padding:0 14px; display:flex; align-items:center; justify-content:space-between; box-shadow:0 2px 8px rgba(0,0,0,.18); position:sticky; top:0; z-index:20; }
     .hdr-left { display:flex; align-items:center; gap:12px; }
     .menu-btn { background:transparent; border:none; color:#fff; font-size:22px; padding:4px 6px; cursor:pointer; line-height:1; }
     .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:20px; letter-spacing:.2px; }
-    .status-badge { width:26px; height:26px; border-radius:50%; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; background:rgba(0,0,0,.12); }
+    .status-badge { width:26px; height:26px; border-radius:50%; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; background:rgba(0,0,0,.15); }
     .status-badge.ok { background:var(--green); border-color:#fff; }
 
     main { flex:1; display:flex; flex-direction:column; padding:12px; gap:12px; max-width:680px; width:100%; margin:0 auto; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; box-shadow:0 1px 4px rgba(0,0,0,.06); }
     .card-lbl { font-size:12px; color:var(--muted); margin-bottom:8px; font-weight:600; }
 
-    /* Your Address Row */
+    /* Your Address & Remote Address */
     .addr-row { display:flex; align-items:center; gap:8px; }
-    .addr-icon { width:40px; height:40px; border-radius:6px; background:#b91c1c; color:#fff; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
-    .addr-pill { flex:1; background:var(--red); color:#fff; border-radius:6px; height:40px; padding:0 12px; display:flex; align-items:center; justify-content:space-between; font-size:18px; font-weight:700; font-family:monospace; letter-spacing:1px; cursor:pointer; }
-    .dots-btn { background:transparent; border:none; color:#fff; font-size:18px; cursor:pointer; padding:4px; }
-
-    /* Remote Address Row */
+    .addr-icon { width:40px; height:40px; border-radius:8px; background:#b91c1c; color:#fff; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+    .addr-pill { flex:1; background:var(--red); color:#fff; border-radius:8px; height:40px; padding:0 12px; display:flex; align-items:center; justify-content:space-between; font-size:18px; font-weight:700; font-family:monospace; letter-spacing:1px; cursor:pointer; }
     .remote-row { display:flex; align-items:center; gap:8px; }
     .remote-input { flex:1; border:none; border-bottom:2px solid var(--red); background:transparent; color:var(--txt); font-size:18px; padding:6px 4px; outline:none; font-family:monospace; letter-spacing:.5px; }
-    .go-btn { width:42px; height:42px; border-radius:6px; border:none; background:var(--red); color:#fff; font-size:20px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .go-btn { width:42px; height:42px; border-radius:8px; border:none; background:var(--red); color:#fff; font-size:20px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
     .go-btn:active { background:var(--red-dark); }
-    .status-line { font-size:11px; color:var(--muted); margin-top:6px; display:flex; justify-content:space-between; align-items:center; }
+    .status-line { font-size:11px; color:var(--muted); margin-top:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
 
-    /* Section toolbar & 2-col device grid */
+    /* Device Grid */
     .sec-bar { display:flex; align-items:center; justify-content:space-between; padding:2px 4px; }
     .sec-title { font-size:13px; font-weight:700; color:var(--muted); }
     .grid-2 { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
-    .dev-card { position:relative; border-radius:8px; height:112px; padding:10px; color:#fff; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.15); }
+    .dev-card { position:relative; border-radius:10px; height:112px; padding:10px; color:#fff; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.15); }
     .dev-top { display:flex; align-items:center; justify-content:space-between; }
-    .dev-dot { width:16px; height:16px; border-radius:50%; border:2px solid #fff; background:#ef4444; display:flex; align-items:center; justify-content:center; font-size:10px; }
+    .dev-dot { width:16px; height:16px; border-radius:50%; border:2px solid #fff; background:#ef4444; }
     .dev-dot.on { background:var(--green); }
-    .dev-star { font-size:16px; opacity:.9; }
+    .dev-star { font-size:16px; opacity:.95; }
     .dev-bot { display:flex; align-items:flex-end; justify-content:space-between; gap:4px; }
     .dev-name { font-weight:700; font-size:13px; text-shadow:0 1px 3px rgba(0,0,0,.5); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .dev-id { font-size:11px; opacity:.9; font-family:monospace; text-shadow:0 1px 3px rgba(0,0,0,.5); }
-    .dev-more { background:transparent; border:none; color:#fff; font-size:16px; padding:2px 4px; cursor:pointer; }
+    .dev-id { font-size:11px; opacity:.95; font-family:monospace; text-shadow:0 1px 3px rgba(0,0,0,.5); }
+    .dev-more { background:rgba(0,0,0,.22); border:none; border-radius:6px; color:#fff; font-size:16px; padding:3px 7px; cursor:pointer; }
 
-    /* Slide-out 12-Tab Settings Drawer */
-    .menu-backdrop { display:none; position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:40; }
+    /* Drill-Down Settings Drawer */
+    .menu-backdrop { display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:40; }
     .menu-backdrop.open { display:block; }
-    .side-menu { position:fixed; top:0; bottom:0; width:340px; max-width:94vw; background:var(--card); color:var(--txt); z-index:45; display:flex; flex-direction:column; box-shadow:0 0 24px rgba(0,0,0,.4); transition:transform .2s; }
+    .side-menu { position:fixed; top:0; bottom:0; width:340px; max-width:92vw; background:var(--card); color:var(--txt); z-index:45; display:flex; flex-direction:column; box-shadow:0 0 28px rgba(0,0,0,.45); transition:transform .22s ease; }
     html[dir="rtl"] .side-menu { right:0; transform:translateX(100%); }
     html[dir="ltr"] .side-menu { left:0; transform:translateX(-100%); }
     .side-menu.open { transform:translateX(0) !important; }
-    .settings-hdr { display:flex; justify-content:space-between; align-items:center; padding:12px 14px; border-bottom:1px solid var(--border); }
-    .settings-body { display:flex; flex:1; min-height:0; }
-    .settings-nav { width:122px; border-inline-end:1px solid var(--border); overflow-y:auto; padding:8px 6px; display:flex; flex-direction:column; gap:5px; background:var(--card2); }
-    .s-tab { border:1px solid var(--border); background:var(--card); color:var(--txt); border-radius:7px; padding:8px 7px; font-size:11px; font-weight:600; text-align:start; cursor:pointer; }
-    .s-tab.active { background:var(--red); color:#fff; border-color:var(--red); }
-    .settings-pane { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:10px; font-size:12px; }
-    .settings-pane input, .settings-pane select { width:100%; padding:8px 9px; border-radius:6px; border:1px solid var(--border); background:var(--card2); color:var(--txt); font-size:12px; }
-    .btn { border:none; border-radius:6px; padding:8px 11px; font-size:12px; font-weight:600; cursor:pointer; background:var(--card2); color:var(--txt); border:1px solid var(--border); }
+    .settings-hdr { display:flex; justify-content:space-between; align-items:center; padding:12px 14px; border-bottom:1px solid var(--border); gap:8px; }
+    .settings-list { flex:1; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:7px; }
+    .s-row-btn { width:100%; display:flex; align-items:center; justify-content:space-between; padding:12px 13px; border-radius:9px; border:1px solid var(--border); background:var(--card2); color:var(--txt); font-size:13px; font-weight:600; cursor:pointer; text-align:start; }
+    .s-row-btn:active { border-color:var(--red); }
+    .settings-detail { display:none; flex:1; flex-direction:column; min-height:0; }
+    .settings-detail.open { display:flex; }
+    .settings-pane { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:12px; font-size:13px; }
+    .settings-pane label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+    .settings-pane input[type="text"], .settings-pane input[type="password"], .settings-pane input:not([type]), .settings-pane select { width:100%; padding:10px 11px; border-radius:8px; border:1px solid var(--border); background:var(--card2); color:var(--txt); font-size:13px; outline:none; }
+    .btn { border-radius:8px; padding:9px 13px; font-size:13px; font-weight:600; cursor:pointer; background:var(--card2); color:var(--txt); border:1px solid var(--border); }
     .btn.primary { background:var(--red); color:#fff; border:none; }
+    .btn.danger { background:var(--danger-bg); color:var(--danger-txt); border:none; }
     .upd-banner { display:none; background:#143325; color:#d1fae5; border:1px solid #22c55e; border-radius:8px; padding:9px 12px; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
     .upd-banner.show { display:flex; }
+
+    /* Context Action Sheet Modal */
+    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:80; align-items:flex-end; justify-content:center; padding:12px; }
+    .modal-bg.open { display:flex; }
+    .sheet { width:100%; max-width:440px; background:var(--card); color:var(--txt); border:1px solid var(--border); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; }
 
     /* Session Viewer */
     #viewerWrap { display:none; flex:1; flex-direction:column; position:fixed; inset:0; background:#000; z-index:50; }
     #toolbar { background:#181b23; border-bottom:1px solid #2d3240; padding:6px 8px; display:flex; align-items:center; gap:5px; overflow-x:auto; }
+    #toolbar.collapsed { display:none; }
     #toolbar button { padding:6px 9px; font-size:12px; white-space:nowrap; background:#272c38; color:#f1f3f8; border:none; border-radius:6px; cursor:pointer; }
     #toolbar button.active { background:var(--red); color:#fff; }
     .hud-badge { font-size:11px; color:#d1d5db; background:#111319; border:1px solid #2d3240; border-radius:6px; padding:4px 7px; white-space:nowrap; margin-inline-start:auto; }
     #canvasBox { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; touch-action:none; position:relative; }
-    #screenCanvas { max-width:100%; max-height:100%; object-fit:contain; }
-    #drawCanvas { position:absolute; pointer-events:none; }
+    #canvasStage { position:relative; display:flex; align-items:center; justify-content:center; transform-origin:center center; }
+    #screenCanvas { max-width:100vw; max-height:100dvh; object-fit:contain; display:block; }
+
+    /* Draggable Floating Action Button & Menu */
+    #fabBtn { position:fixed; right:14px; bottom:24px; width:48px; height:48px; border-radius:50%; background:var(--red); color:#fff; border:2px solid rgba(255,255,255,.85); font-size:20px; font-weight:700; display:flex; align-items:center; justify-content:center; box-shadow:0 6px 18px rgba(0,0,0,.5); z-index:62; cursor:pointer; touch-action:none; user-select:none; }
+    #fabMenu { display:none; position:fixed; left:12px; right:12px; bottom:80px; max-width:440px; margin:0 auto; background:rgba(24,27,35,.96); border:1px solid #2d3240; border-radius:14px; padding:12px; z-index:64; box-shadow:0 12px 32px rgba(0,0,0,.65); flex-direction:column; gap:10px; }
+    #fabMenu.open { display:flex; }
+    .fab-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
+    .fab-item { border:1px solid #2d3240; background:#232734; color:#f1f3f8; border-radius:9px; padding:9px 6px; font-size:11px; font-weight:600; cursor:pointer; text-align:center; }
+    .fab-item.active { background:var(--red); border-color:var(--red); color:#fff; }
+    .fab-item.danger { background:#7f1d1d; border-color:#991b1b; color:#fecaca; }
+
+    /* Quick Keys Bar above Keyboard */
+    #quickKeysBar { display:none; position:fixed; left:0; right:0; bottom:0; background:#181b23; border-top:1px solid #2d3240; padding:6px 8px; z-index:66; gap:5px; overflow-x:auto; align-items:center; }
+    #quickKeysBar.open { display:flex; }
+    #quickKeysBar button { padding:6px 10px; font-size:12px; font-weight:600; white-space:nowrap; background:#272c38; color:#f1f3f8; border:1px solid #353b4a; border-radius:6px; cursor:pointer; }
+    #quickKeysBar button.active { background:var(--red); border-color:var(--red); color:#fff; }
+    #drawCanvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+    #vCursor { display:none; position:absolute; width:14px; height:14px; border-radius:50%; border:2px solid #fff; background:rgba(239,68,59,.9); box-shadow:0 0 6px rgba(0,0,0,.8); transform:translate(-50%,-50%); pointer-events:none; z-index:5; }
     #kbInput { position:fixed; bottom:-120px; opacity:0; }
 
     .drawer { display:none; position:fixed; left:8px; right:8px; top:52px; max-height:74dvh; overflow-y:auto; background:#1b1e27; color:#f1f3f8; border:1px solid #2d3240; border-radius:10px; padding:12px; z-index:70; box-shadow:0 12px 32px rgba(0,0,0,.6); }
@@ -92,11 +115,11 @@
     .grid-btns { display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:6px; }
     .stat-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
     .stat-box { background:#12141a; border:1px solid #2d3240; border-radius:8px; padding:8px; text-align:center; }
-    .stat-val { font-size:15px; font-weight:700; color:var(--green); }
+    .stat-val { font-size:15px; font-weight:700; color:#22c55e; }
     .stat-lbl { font-size:11px; color:#9aa1b2; }
     .list-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 8px; background:#12141a; border:1px solid #2d3240; border-radius:7px; font-size:12px; }
     .proc-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .sm-btn { border:none; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:600; cursor:pointer; background:#272c38; color:#f1f3f8; }
+    .sm-btn { border:none; border-radius:6px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer; background:#272c38; color:#f1f3f8; }
     .sm-btn.danger { background:#7f1d1d; color:#fecaca; }
   </style>
 </head>
@@ -106,155 +129,164 @@
       <button class="menu-btn" id="openMenuBtn">☰</button>
       <div class="brand">◈ DeskLink</div>
     </div>
-    <div class="status-badge" id="hdrStatus" title="حالة الاتصال">✓</div>
+    <div class="status-badge" id="hdrStatus">✓</div>
   </header>
 
   <main id="homeView">
-    <!-- Auto-Update Banner -->
     <div class="upd-banner" id="updBanner">
-      <span id="updText">يتوفر إصدار جديد</span>
-      <button class="btn primary" id="updInstallBtn" style="padding:5px 10px;font-size:11px">تحديث وتثبيت</button>
+      <span id="updText"></span>
+      <button class="btn primary" id="updInstallBtn" style="padding:5px 10px;font-size:11px" data-i18n="upd_btn">تحديث وتثبيت</button>
     </div>
 
-    <!-- Your Address Card -->
     <div class="card">
-      <div class="card-lbl" id="tYourAddr">عنوانك</div>
+      <div class="card-lbl" data-i18n="your_addr">عنوانك</div>
       <div class="addr-row">
         <div class="addr-icon">🖥</div>
-        <div class="addr-pill" id="copyIdPill" title="نسخ المعرف">
+        <div class="addr-pill" id="copyIdPill">
           <span id="myIdLbl">--- --- ---</span>
-          <button class="dots-btn" id="addrMenuBtn">⋮</button>
+          <span>⋮</span>
         </div>
       </div>
     </div>
 
-    <!-- Remote Address Card -->
     <div class="card">
-      <div class="card-lbl" id="tRemoteAddr">العنوان البعيد</div>
+      <div class="card-lbl" data-i18n="remote_addr">العنوان البعيد</div>
       <div class="remote-row">
         <input class="remote-input" id="targetId" inputmode="numeric" maxlength="11" placeholder="123 456 789" />
         <button class="go-btn" id="connectBtn">➜</button>
       </div>
       <div class="status-line">
-        <span id="statusTxt">جاري البحث التلقائي في الشبكة المحلية والخارجية...</span>
+        <span id="statusTxt"></span>
         <span id="routeBadge" style="font-weight:600"></span>
       </div>
     </div>
 
-    <!-- Discovered & Saved Devices Grid -->
     <div class="sec-bar">
-      <span class="sec-title" id="tDevicesTitle">الأجهزة المكتشفة والمفضلة</span>
-      <button class="btn" style="padding:4px 9px;font-size:11px" id="scanBtn">↻ بحث</button>
+      <span class="sec-title" data-i18n="devices_title">الأجهزة المكتشفة والمفضلة</span>
+      <button class="btn" style="padding:5px 10px;font-size:11px" id="scanBtn" data-i18n="scan_btn">↻ بحث</button>
     </div>
     <div class="grid-2" id="deviceGrid"></div>
   </main>
 
-  <!-- Side 12-Tab Settings Drawer -->
+  <!-- Card Context Menu Sheet -->
+  <div class="modal-bg" id="cardSheetBg">
+    <div class="sheet">
+      <b id="sheetTitle" style="font-size:15px"></b>
+      <button class="btn primary" id="shConnectBtn" data-i18n="sh_connect">اتصال</button>
+      <button class="btn" id="shFavBtn" data-i18n="sh_fav">إضافة / إزالة من المفضلة</button>
+      <button class="btn" id="shRenameBtn" data-i18n="sh_rename">إعادة تسمية</button>
+      <button class="btn danger" id="shDeleteBtn" data-i18n="sh_delete">حذف</button>
+      <button class="btn" id="shCancelBtn" data-i18n="sh_cancel">إلغاء</button>
+    </div>
+  </div>
+
+  <!-- Drill-Down 12-Tab Settings Drawer -->
   <div class="menu-backdrop" id="menuBackdrop"></div>
   <aside class="side-menu" id="sideMenu">
     <div class="settings-hdr">
-      <b style="font-size:16px;color:var(--red)">الإعدادات</b>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="btn" id="settingsBackBtn" style="display:none;padding:4px 9px" data-i18n="back_btn">← رجوع</button>
+        <b id="settingsTitle" style="font-size:16px;color:var(--red)" data-i18n="settings_title">الإعدادات</b>
+      </div>
       <button class="btn" id="closeMenuBtn" style="padding:4px 9px">✕</button>
     </div>
-    <div class="settings-body">
-      <div class="settings-nav" id="settingsNav">
-        <button class="s-tab active" data-tab="ui">واجهة المستخدم</button>
-        <button class="s-tab" data-tab="sec">الأمان</button>
-        <button class="s-tab" data-tab="priv">الخصوصية</button>
-        <button class="s-tab" data-tab="disp">العرض</button>
-        <button class="s-tab" data-tab="audio">الصوت</button>
-        <button class="s-tab" data-tab="conn">الاتصال</button>
-        <button class="s-tab" data-tab="files">نقل الملفات</button>
-        <button class="s-tab" data-tab="rec">التسجيل</button>
-        <button class="s-tab" data-tab="print">الطابعة</button>
-        <button class="s-tab" data-tab="wol">التشغيل عبر الشبكة</button>
-        <button class="s-tab" data-tab="lic">مفتاح الترخيص</button>
-        <button class="s-tab" data-tab="about">حول البرنامج</button>
-      </div>
+
+    <!-- Level 1: Full-Width Tabs List -->
+    <div class="settings-list" id="settingsListView">
+      <button class="s-row-btn" data-tab="ui"><span data-i18n="tab_ui">واجهة المستخدم</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="sec"><span data-i18n="tab_sec">الأمان</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="priv"><span data-i18n="tab_priv">الخصوصية</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="disp"><span data-i18n="tab_disp">العرض</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="audio"><span data-i18n="tab_audio">الصوت</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="conn"><span data-i18n="tab_conn">الاتصال</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="files"><span data-i18n="tab_files">نقل الملفات</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="rec"><span data-i18n="tab_rec">التسجيل</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="print"><span data-i18n="tab_print">الطابعة</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="wol"><span data-i18n="tab_wol">التشغيل عبر الشبكة</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="lic"><span data-i18n="tab_lic">مفتاح الترخيص</span><span>›</span></button>
+      <button class="s-row-btn" data-tab="about"><span data-i18n="tab_about">حول البرنامج</span><span>›</span></button>
+    </div>
+
+    <!-- Level 2: Full-Width Detail View -->
+    <div class="settings-detail" id="settingsDetailView">
       <div class="settings-pane">
         <div class="s-pane" id="pane-ui">
-          <b style="color:var(--red);font-size:14px">واجهة المستخدم</b>
-          <label>اللغة:</label>
-          <div style="display:flex;gap:6px"><button class="btn" style="flex:1" id="langBtn">English</button></div>
-          <label>المظهر:</label>
-          <div style="display:flex;gap:6px"><button class="btn" style="flex:1" id="themeBtn">🌓 داكن / فاتح</button></div>
-          <label>الاسم المستعار للجهاز:</label>
+          <label data-i18n="lbl_lang">اللغة:</label>
+          <button class="btn" id="langBtn">English</button>
+          <label data-i18n="lbl_theme">المظهر:</label>
+          <button class="btn" id="themeBtn" data-i18n="btn_theme">🌓 داكن / فاتح</button>
+          <label data-i18n="lbl_alias">الاسم المستعار للجهاز:</label>
           <input id="aliasInput" placeholder="DeskLink-Android" />
-          <label><input type="checkbox" id="keepAliveChk" checked style="width:auto"> إبقاء الشاشة مضاءة وعدم الخروج تلقائياً</label>
+          <label><input type="checkbox" id="keepAliveChk" checked style="width:auto"> <span data-i18n="lbl_keep_alive">إبقاء الشاشة مضاءة وعدم الخروج تلقائياً</span></label>
         </div>
 
         <div class="s-pane" id="pane-sec" style="display:none">
-          <b style="color:var(--red);font-size:14px">الأمان</b>
-          <label>كلمة مرور الوصول غير المراقب:</label>
+          <label data-i18n="lbl_unattended_pw">كلمة مرور الوصول غير المراقب:</label>
           <input id="pwInput" type="password" placeholder="••••••" />
-          <button class="btn primary" id="saveSecBtn">حفظ الإعدادات</button>
+          <button class="btn primary" id="saveSecBtn" data-i18n="btn_save">حفظ الإعدادات</button>
         </div>
 
         <div class="s-pane" id="pane-priv" style="display:none">
-          <b style="color:var(--red);font-size:14px">الخصوصية</b>
-          <label><input type="checkbox" id="privModeChk" style="width:auto"> تفعيل وضع الخصوصية (تعتيم شاشة المضيف أثناء الجلسة)</label>
-          <button class="btn" onclick="sendCtrl({kind:'lock_session'})">قفل شاشة المضيف الآن</button>
+          <label><input type="checkbox" id="privModeChk" style="width:auto"> <span data-i18n="lbl_priv_mode">تفعيل وضع الخصوصية (تعتيم شاشة المضيف)</span></label>
+          <button class="btn danger" onclick="sendCtrl({kind:'lock_session'})" data-i18n="btn_lock_host">قفل شاشة المضيف الآن</button>
         </div>
 
         <div class="s-pane" id="pane-disp" style="display:none">
-          <b style="color:var(--red);font-size:14px">العرض</b>
-          <label>جودة البث الافتراضية:</label>
+          <label data-i18n="lbl_quality">جودة البث الافتراضية:</label>
           <select id="qualSel">
-            <option value="fast">سريع (Fast)</option>
-            <option value="balanced" selected>متوازن (Balanced)</option>
-            <option value="high_quality">دقة عالية (High / Crisp)</option>
+            <option value="fast" data-i18n="q_fast">سريع (Fast)</option>
+            <option value="balanced" selected data-i18n="q_balanced">متوازن (Balanced)</option>
+            <option value="high_quality" data-i18n="q_high">دقة عالية (High / Crisp)</option>
           </select>
-          <button class="btn" onclick="canvas.style.objectFit = canvas.style.objectFit === 'fill' ? 'contain' : 'fill'">تبديل ملاءمة / ملء الشاشة</button>
+          <button class="btn" id="dispFitBtn" data-i18n="btn_fit_toggle">تبديل ملاءمة / ملء الشاشة</button>
         </div>
 
         <div class="s-pane" id="pane-audio" style="display:none">
-          <b style="color:var(--red);font-size:14px">الصوت</b>
-          <label><input type="checkbox" id="audioMuteChk" style="width:auto"> كتم الصوت عن بُعد</label>
+          <label><input type="checkbox" id="audioMuteChk" style="width:auto"> <span data-i18n="lbl_mute">كتم الصوت عن بُعد</span></label>
         </div>
 
         <div class="s-pane" id="pane-conn" style="display:none">
-          <b style="color:var(--red);font-size:14px">الاتصال (محلي وخارجي)</b>
-          <div style="color:var(--muted)">يتصل تلقائياً عبر LAN عند التواجد على نفس Wi-Fi، أو عبر الخادم الخارجي أدناه:</div>
-          <label>خادم الإشارة الخارجي (VPS / Tailscale):</label>
+          <div style="color:var(--muted)" data-i18n="conn_desc">يتصل تلقائياً عبر LAN عند التواجد على نفس Wi-Fi، أو عبر الخادم الخارجي أدناه:</div>
+          <label data-i18n="lbl_ext_srv">خادم الإشارة الخارجي (VPS / Tailscale):</label>
           <input id="wsUrl" placeholder="wss://your-domain.com" />
-          <button class="btn primary" id="saveSrvBtn">حفظ وإعادة الاتصال</button>
-          <button class="btn" id="scanLanSettingsBtn">↻ إعادة فحص الشبكة المحلية</button>
+          <label data-i18n="lbl_turn_url">خادم TURN / Relay (اختياري لـ 4G/5G):</label>
+          <input id="turnUrl" placeholder="turn:your-domain.com:3478" />
+          <label data-i18n="lbl_turn_user">مستخدم TURN:</label>
+          <input id="turnUser" placeholder="desklink" />
+          <label data-i18n="lbl_turn_pass">كلمة مرور TURN:</label>
+          <input id="turnPass" type="password" placeholder="••••••" />
+          <button class="btn primary" id="saveSrvBtn" data-i18n="btn_save_reconn">حفظ وإعادة الاتصال</button>
+          <button class="btn" id="scanLanSettingsBtn" data-i18n="btn_rescan_lan">↻ إعادة فحص الشبكة المحلية</button>
         </div>
 
         <div class="s-pane" id="pane-files" style="display:none">
-          <b style="color:var(--red);font-size:14px">نقل الملفات</b>
-          <div style="color:var(--muted)">يتم حفظ الملفات المنزلة في مجلد التنزيلات على الهاتف. يمكنك فتح مستعرض الملفات من شريط الجلسة النشطة.</div>
+          <div style="color:var(--muted)" data-i18n="files_desc">يتم حفظ الملفات المنزلة في مجلد التنزيلات. يمكنك فتح مستعرض الملفات من شريط الجلسة النشطة.</div>
         </div>
 
         <div class="s-pane" id="pane-rec" style="display:none">
-          <b style="color:var(--red);font-size:14px">التسجيل</b>
-          <div style="color:var(--muted)">يمكنك التقاط لقطات شاشة فورية من زر (📷 لقطة) داخل الجلسة النشطة.</div>
+          <div style="color:var(--muted)" data-i18n="rec_desc">يمكنك التقاط لقطات شاشة فورية من زر اللقطة داخل شريط الجلسة النشطة.</div>
         </div>
 
         <div class="s-pane" id="pane-print" style="display:none">
-          <b style="color:var(--red);font-size:14px">الطابعة</b>
-          <div style="color:var(--muted)">الطباعة عن بُعد متاحة عبر سطح مكتب المضيف عند فتح الملفات من المستعرض.</div>
+          <div style="color:var(--muted)" data-i18n="print_desc">الطباعة عن بُعد متاحة عبر سطح مكتب المضيف عند فتح الملفات من المستعرض.</div>
         </div>
 
         <div class="s-pane" id="pane-wol" style="display:none">
-          <b style="color:var(--red);font-size:14px">التشغيل عبر الشبكة (WOL)</b>
-          <label>عنوان MAC للجهاز المراد إيقاظه:</label>
+          <label data-i18n="lbl_mac">عنوان MAC للجهاز المراد إيقاظه:</label>
           <input id="wolMacInput" placeholder="AA:BB:CC:DD:EE:FF" />
-          <button class="btn" onclick="alert('أرسل طلب WOL عبر المضيف أو الراوتر المحلي')">حفظ عنوان MAC</button>
+          <button class="btn" id="saveWolBtn" data-i18n="btn_save_mac">حفظ عنوان MAC</button>
         </div>
 
         <div class="s-pane" id="pane-lic" style="display:none">
-          <b style="color:var(--red);font-size:14px">مفتاح الترخيص</b>
-          <label>مفتاح التفعيل (Ed25519):</label>
+          <label data-i18n="lbl_lic_key">مفتاح التفعيل (Ed25519):</label>
           <input id="licInput" placeholder="DESKLINK-..." />
-          <button class="btn primary" onclick="localStorage.setItem('dl_lic', $('licInput').value); alert('تم حفظ المفتاح')">تفعيل</button>
+          <button class="btn primary" id="saveLicBtn" data-i18n="btn_activate">تفعيل</button>
         </div>
 
         <div class="s-pane" id="pane-about" style="display:none">
-          <b style="color:var(--red);font-size:14px">حول البرنامج</b>
-          <div><b>DeskLink Mobile</b> — الإصدار: <code>v1.0.2</code></div>
-          <div id="aboutUpdStatus" style="color:var(--muted)">التحديث التلقائي مفعّل.</div>
-          <button class="btn primary" id="checkUpdBtn">فحص التحديثات الآن</button>
+          <div><b>DeskLink Mobile</b> — <span data-i18n="lbl_version">الإصدار:</span> <code>v1.0.2</code></div>
+          <div id="aboutUpdStatus" style="color:var(--muted)" data-i18n="upd_enabled">التحديث التلقائي مفعّل.</div>
+          <button class="btn primary" id="checkUpdBtn" data-i18n="btn_check_upd">فحص التحديثات الآن</button>
         </div>
       </div>
     </div>
@@ -262,31 +294,89 @@
 
   <!-- Active Remote Session Screen -->
   <div id="viewerWrap">
-    <div id="toolbar">
-      <button style="background:var(--red);color:#fff" id="discBtn">قطع</button>
-      <button id="menuCtrlBtn">⌨ التحكم</button>
-      <button id="menuDispBtn">🖥 العرض</button>
-      <button id="menuSysBtn">📊 النظام</button>
-      <button id="menuFilesBtn">📁 الملفات</button>
-      <button id="wbBtn">✏ سبورة</button>
-      <button id="shotBtn">📷 لقطة</button>
+    <div id="toolbar" class="collapsed">
+      <button style="background:var(--red);color:#fff" id="discBtn" data-i18n="tb_disc">قطع</button>
+      <button id="touchModeBtn" data-i18n="tb_touch_direct">👆 لمس</button>
+      <button id="zoomResetBtn">100%</button>
+      <button id="menuCtrlBtn" data-i18n="tb_ctrl">⌨ التحكم</button>
+      <button id="menuDispBtn" data-i18n="tb_disp">🖥 العرض</button>
+      <button id="menuSysBtn" data-i18n="tb_sys">📊 النظام</button>
+      <button id="menuFilesBtn" data-i18n="tb_files">📁 الملفات</button>
+      <button id="menuChatBtn" data-i18n="tb_chat">💬 الدردشة</button>
+      <button id="menuClipBtn" data-i18n="tb_clip">📋 الحافظة</button>
+      <button id="muteBtn" data-i18n="tb_audio_on">🔊 صوت</button>
+      <button id="wbBtn" data-i18n="tb_wb">✏ سبورة</button>
+      <button id="shotBtn" data-i18n="tb_shot">📷 لقطة</button>
       <span class="hud-badge" id="hudLbl">P2P | 0 FPS | -- ms</span>
     </div>
 
     <div id="canvasBox">
-      <canvas id="screenCanvas"></canvas>
-      <canvas id="drawCanvas"></canvas>
+      <div id="canvasStage">
+        <canvas id="screenCanvas"></canvas>
+        <canvas id="drawCanvas"></canvas>
+        <div id="vCursor"></div>
+      </div>
     </div>
     <input id="kbInput" autocomplete="off" autocorrect="off" autocapitalize="off" />
 
+    <!-- Draggable Floating Action Button & Pop-up Menu -->
+    <button id="fabBtn" title="DeskLink Menu">◈</button>
+    <div id="fabMenu">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#9aa1b2">
+        <span id="fabHudLbl">P2P | 0 FPS | -- ms</span>
+        <div style="display:flex;gap:6px">
+          <button class="sm-btn" id="toggleToolbarBtn" data-i18n="fab_bar">الشريط العلوي</button>
+          <button class="sm-btn" onclick="closeFabMenu()">✕</button>
+        </div>
+      </div>
+      <div class="fab-grid">
+        <button class="fab-item" id="fabKbBtn" data-i18n="fab_kb">⌨ الكيبورد</button>
+        <button class="fab-item" id="fabTouchBtn" data-i18n="tb_touch_direct">👆 لمس</button>
+        <button class="fab-item" id="fabChatBtn" data-i18n="tb_chat">💬 الدردشة</button>
+        <button class="fab-item" id="fabClipBtn" data-i18n="tb_clip">📋 الحافظة</button>
+        <button class="fab-item" id="fabFilesBtn" data-i18n="tb_files">📁 الملفات</button>
+        <button class="fab-item" id="fabSysBtn" data-i18n="fab_res">📊 الموارد</button>
+        <button class="fab-item" id="fabWbBtn" data-i18n="tb_wb">✏ سبورة</button>
+        <button class="fab-item" id="fabZoomBtn">100%</button>
+        <button class="fab-item" id="fabMuteBtn" data-i18n="tb_audio_on">🔊 صوت</button>
+        <button class="fab-item" id="fabShotBtn" data-i18n="tb_shot">📷 لقطة</button>
+        <button class="fab-item" id="fabDispBtn" data-i18n="tb_disp">🖥 العرض</button>
+        <button class="fab-item danger" id="fabDiscBtn" data-i18n="tb_disc">قطع</button>
+      </div>
+    </div>
+
+    <!-- Scrollable Quick Keys Bar above Keyboard -->
+    <div id="quickKeysBar">
+      <button id="qkCloseBtn" style="background:var(--red);color:#fff;border-color:var(--red)">✕</button>
+      <button id="qkCtrlBtn">Ctrl</button>
+      <button id="qkAltBtn">Alt</button>
+      <button onclick="tapKey('LWin',{})">Win</button>
+      <button onclick="tapKey('Escape',{})">Esc</button>
+      <button onclick="tapKey('Tab',{})">Tab</button>
+      <button onclick="tapKey('Delete',{})">Del</button>
+      <button onclick="tapKey('ArrowUp',{})">↑</button>
+      <button onclick="tapKey('ArrowDown',{})">↓</button>
+      <button onclick="tapKey('ArrowLeft',{})">←</button>
+      <button onclick="tapKey('ArrowRight',{})">→</button>
+      <button onclick="comboKey('c',{ctrl:true})">Ctrl+C</button>
+      <button onclick="comboKey('v',{ctrl:true})">Ctrl+V</button>
+      <button onclick="comboKey('z',{ctrl:true})">Ctrl+Z</button>
+      <button onclick="tapKey('F1',{})">F1</button><button onclick="tapKey('F2',{})">F2</button>
+      <button onclick="tapKey('F3',{})">F3</button><button onclick="tapKey('F4',{})">F4</button>
+      <button onclick="tapKey('F5',{})">F5</button><button onclick="tapKey('F6',{})">F6</button>
+      <button onclick="tapKey('F7',{})">F7</button><button onclick="tapKey('F8',{})">F8</button>
+      <button onclick="tapKey('F9',{})">F9</button><button onclick="tapKey('F10',{})">F10</button>
+      <button onclick="tapKey('F11',{})">F11</button><button onclick="tapKey('F12',{})">F12</button>
+    </div>
+
     <div class="drawer" id="ctrlDrawer">
-      <h4><span>⌨ لوحة المفاتيح والماوس</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <h4><span data-i18n="dr_ctrl_title">⌨ لوحة المفاتيح والماوس</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="sm-btn" id="kbBtn">فتح كيبورد الهاتف</button>
-        <button class="sm-btn" id="rightClickBtn">نقرة يمين</button>
-        <button class="sm-btn" id="dblClickBtn">نقر مزدوج</button>
-        <button class="sm-btn" id="scrollUpBtn">▲ تمرير</button>
-        <button class="sm-btn" id="scrollDnBtn">▼ تمرير</button>
+        <button class="sm-btn" id="kbBtn" data-i18n="btn_open_kb">فتح كيبورد الهاتف</button>
+        <button class="sm-btn" id="rightClickBtn" data-i18n="btn_rclick">نقرة يمين</button>
+        <button class="sm-btn" id="dblClickBtn" data-i18n="btn_dblclick">نقر مزدوج</button>
+        <button class="sm-btn" id="scrollUpBtn" data-i18n="btn_scroll_up">▲ تمرير</button>
+        <button class="sm-btn" id="scrollDnBtn" data-i18n="btn_scroll_dn">▼ تمرير</button>
       </div>
       <div class="grid-btns">
         <button class="sm-btn" onclick="tapKey('LWin',{})">⊞ Win</button>
@@ -305,42 +395,154 @@
     </div>
 
     <div class="drawer" id="dispDrawer">
-      <h4><span>🖥 خيارات العرض والأمان</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <h4><span data-i18n="dr_disp_title">🖥 خيارات العرض والأمان</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="sm-btn" id="fitBtn">ملاءمة / ملء</button>
-        <button class="sm-btn" id="fsBtn">شاشة كاملة</button>
-        <button class="sm-btn" onclick="sendCtrl({kind:'switch_monitor'})">تبديل الشاشة</button>
-        <button class="sm-btn" onclick="wbClear()">مسح السبورة</button>
-        <button class="sm-btn danger" onclick="sendCtrl({kind:'lock_session'})">قفل الجلسة</button>
+        <button class="sm-btn" id="fitBtn" data-i18n="btn_fit_toggle">ملاءمة / ملء</button>
+        <button class="sm-btn" id="fsBtn" data-i18n="btn_fullscreen">شاشة كاملة</button>
+        <button class="sm-btn" onclick="resetZoom()" data-i18n="btn_reset_zoom">إعادة التكبير 100%</button>
+        <button class="sm-btn" onclick="sendCtrl({kind:'switch_monitor'})" data-i18n="btn_switch_mon">تبديل الشاشة</button>
+        <button class="sm-btn" onclick="wbClear()" data-i18n="btn_wb_clear">مسح السبورة</button>
+        <button class="sm-btn danger" onclick="sendCtrl({kind:'lock_session'})" data-i18n="btn_lock_sess">قفل الجلسة</button>
       </div>
     </div>
 
     <div class="drawer" id="sysDrawer">
-      <h4><span>📊 مراقب النظام والعمليات</span><button class="sm-btn" onclick="refreshStats()">↻ تحديث</button><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
-      <div id="sysMeta" style="font-size:12px;color:#9aa1b2">جاري جلب بيانات الجهاز...</div>
+      <h4><span data-i18n="dr_sys_title">📊 مراقب النظام والعمليات</span><button class="sm-btn" onclick="refreshStats()" data-i18n="btn_refresh">↻ تحديث</button><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <div id="sysMeta" style="font-size:12px;color:#9aa1b2" data-i18n="sys_loading">جاري جلب بيانات الجهاز...</div>
       <div class="stat-grid">
-        <div class="stat-box"><div class="stat-val" id="cpuVal">--%</div><div class="stat-lbl">المعالج CPU</div></div>
-        <div class="stat-box"><div class="stat-val" id="ramVal">--</div><div class="stat-lbl">الذاكرة RAM</div></div>
-        <div class="stat-box"><div class="stat-val" id="diskVal">--</div><div class="stat-lbl">قرص C: المتاح</div></div>
+        <div class="stat-box"><div class="stat-val" id="cpuVal">--%</div><div class="stat-lbl" data-i18n="lbl_cpu">المعالج CPU</div></div>
+        <div class="stat-box"><div class="stat-val" id="ramVal">--</div><div class="stat-lbl" data-i18n="lbl_ram">الذاكرة RAM</div></div>
+        <div class="stat-box"><div class="stat-val" id="diskVal">--</div><div class="stat-lbl" data-i18n="lbl_disk">قرص C: المتاح</div></div>
       </div>
-      <input id="procSearch" placeholder="بحث عن تطبيق أو عملية..." style="padding:7px 10px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px" />
+      <input id="procSearch" data-i18n-ph="ph_proc_search" placeholder="بحث عن تطبيق أو عملية..." style="padding:7px 10px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px" />
       <div id="procList" style="display:flex;flex-direction:column;gap:5px;max-height:240px;overflow-y:auto"></div>
     </div>
 
     <div class="drawer" id="filesDrawer">
-      <h4><span>📁 مستعرض ملفات المضيف</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <h4><span data-i18n="dr_files_title">📁 مستعرض ملفات المضيف</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
       <div style="display:flex;gap:6px">
         <input id="dirPath" value="C:\\Users" style="flex:1;padding:7px 10px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px" />
-        <button class="sm-btn" onclick="listDir()">فتح</button>
-        <button class="sm-btn" onclick="goUpDir()">⬆ أعلى</button>
+        <button class="sm-btn" onclick="listDir()" data-i18n="btn_open">فتح</button>
+        <button class="sm-btn" onclick="goUpDir()" data-i18n="btn_up">⬆ أعلى</button>
       </div>
       <div id="fileStatus" style="font-size:11px;color:#9aa1b2"></div>
       <div id="fileList" style="display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto"></div>
+    </div>
+
+    <div class="drawer" id="chatDrawer">
+      <h4><span data-i18n="dr_chat_title">💬 الدردشة</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <div id="chatMsgs" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;padding:4px;background:#12141a;border-radius:6px;border:1px solid #2d3240;min-height:90px"></div>
+      <div style="display:flex;gap:6px">
+        <input id="chatInput" data-i18n-ph="ph_chat" placeholder="اكتب رسالة..." style="flex:1;padding:7px 10px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px" />
+        <button class="sm-btn" id="sendChatBtn" style="background:var(--red);color:#fff" data-i18n="btn_send">إرسال</button>
+      </div>
+    </div>
+
+    <div class="drawer" id="clipDrawer">
+      <h4><span data-i18n="dr_clip_title">📋 مزامنة الحافظة</span><button class="sm-btn" onclick="closeDrawers()">✕</button></h4>
+      <label style="font-size:11px;color:#9aa1b2" data-i18n="lbl_clip_send">إرسال نص إلى حافظة المضيف:</label>
+      <textarea id="clipInput" rows="3" data-i18n-ph="ph_clip" placeholder="ألصق أو اكتب النص هنا..." style="width:100%;padding:8px;font-size:12px;background:#12141a;color:#fff;border:1px solid #2d3240;border-radius:6px;resize:vertical"></textarea>
+      <div style="display:flex;gap:6px">
+        <button class="sm-btn" id="sendClipBtn" style="background:var(--red);color:#fff" data-i18n="btn_clip_send">إرسال للمضيف</button>
+        <button class="sm-btn" id="pasteSendClipBtn" data-i18n="btn_clip_paste">لصق وإرسال</button>
+      </div>
+      <label style="font-size:11px;color:#9aa1b2" data-i18n="lbl_clip_recv">آخر نص مستلم من المضيف:</label>
+      <div id="clipRecvBox" style="padding:8px;background:#12141a;border:1px solid #2d3240;border-radius:6px;font-size:12px;min-height:42px;word-break:break-word"></div>
+      <button class="sm-btn" id="copyRecvClipBtn" data-i18n="btn_copy">نسخ للحافظة</button>
     </div>
   </div>
 
 <script>
 const $ = id => document.getElementById(id);
+const I18N = {
+  ar: {
+    your_addr:'عنوانك', remote_addr:'العنوان البعيد', devices_title:'الأجهزة المكتشفة والمفضلة',
+    scan_btn:'↻ بحث', upd_btn:'تحديث وتثبيت', back_btn:'← رجوع', settings_title:'الإعدادات',
+    tab_ui:'واجهة المستخدم', tab_sec:'الأمان', tab_priv:'الخصوصية', tab_disp:'العرض',
+    tab_audio:'الصوت', tab_conn:'الاتصال', tab_files:'نقل الملفات', tab_rec:'التسجيل',
+    tab_print:'الطابعة', tab_wol:'التشغيل عبر الشبكة', tab_lic:'مفتاح الترخيص', tab_about:'حول البرنامج',
+    lbl_lang:'اللغة:', lbl_theme:'المظهر:', btn_theme:'🌓 داكن / فاتح', lbl_alias:'الاسم المستعار للجهاز:',
+    lbl_keep_alive:'إبقاء الشاشة مضاءة وعدم الخروج تلقائياً', lbl_unattended_pw:'كلمة مرور الوصول غير المراقب:',
+    btn_save:'حفظ الإعدادات', lbl_priv_mode:'تفعيل وضع الخصوصية (تعتيم شاشة المضيف)',
+    btn_lock_host:'قفل شاشة المضيف الآن', lbl_quality:'جودة البث الافتراضية:', q_fast:'سريع (Fast)',
+    q_balanced:'متوازن (Balanced)', q_high:'دقة عالية (High / Crisp)', btn_fit_toggle:'ملاءمة / ملء الشاشة',
+    lbl_mute:'كتم الصوت عن بُعد', conn_desc:'يتصل تلقائياً عبر LAN عند التواجد على نفس Wi-Fi، أو عبر الخادم الخارجي أدناه:',
+    lbl_ext_srv:'خادم الإشارة الخارجي (VPS / Tailscale):', lbl_turn_url:'خادم TURN / Relay (اختياري لـ 4G/5G):',
+    lbl_turn_user:'مستخدم TURN:', lbl_turn_pass:'كلمة مرور TURN:', btn_save_reconn:'حفظ وإعادة الاتصال',
+    btn_rescan_lan:'↻ إعادة فحص الشبكة المحلية', files_desc:'يتم حفظ الملفات المنزلة في مجلد التنزيلات. يمكنك فتح مستعرض الملفات من شريط الجلسة النشطة.',
+    rec_desc:'يمكنك التقاط لقطات شاشة فورية من زر اللقطة داخل شريط الجلسة النشطة.',
+    print_desc:'الطباعة عن بُعد متاحة عبر سطح مكتب المضيف عند فتح الملفات من المستعرض.',
+    lbl_mac:'عنوان MAC للجهاز المراد إيقاظه:', btn_save_mac:'حفظ عنوان MAC',
+    lbl_lic_key:'مفتاح التفعيل (Ed25519):', btn_activate:'تفعيل', lbl_version:'الإصدار:',
+    upd_enabled:'التحديث التلقائي مفعّل.', btn_check_upd:'فحص التحديثات الآن',
+    tb_disc:'قطع', tb_touch_direct:'👆 لمس', tb_touch_pad:'🖱 فأرة', tb_ctrl:'⌨ التحكم',
+    tb_disp:'🖥 العرض', tb_sys:'📊 النظام', tb_files:'📁 الملفات', tb_chat:'💬 الدردشة', tb_clip:'📋 الحافظة',
+    tb_audio_on:'🔊 صوت', tb_audio_off:'🔇 مكتوم', tb_wb:'✏ سبورة', tb_shot:'📷 لقطة',
+    fab_kb:'⌨ الكيبورد', fab_bar:'الشريط العلوي', fab_res:'📊 الموارد',
+    dr_chat_title:'💬 الدردشة', ph_chat:'اكتب رسالة...', btn_send:'إرسال',
+    dr_clip_title:'📋 مزامنة الحافظة', lbl_clip_send:'إرسال نص إلى حافظة المضيف:', ph_clip:'ألصق أو اكتب النص هنا...',
+    btn_clip_send:'إرسال للمضيف', btn_clip_paste:'لصق وإرسال', lbl_clip_recv:'آخر نص مستلم من المضيف:', btn_copy:'نسخ للحافظة',
+    dr_ctrl_title:'⌨ لوحة المفاتيح والماوس', btn_open_kb:'فتح كيبورد الهاتف', btn_rclick:'نقرة يمين',
+    btn_dblclick:'نقر مزدوج', btn_scroll_up:'▲ تمرير', btn_scroll_dn:'▼ تمرير',
+    dr_disp_title:'🖥 خيارات العرض والأمان', btn_fullscreen:'شاشة كاملة', btn_reset_zoom:'إعادة التكبير 100%',
+    btn_switch_mon:'تبديل الشاشة', btn_wb_clear:'مسح السبورة', btn_lock_sess:'قفل الجلسة',
+    dr_sys_title:'📊 مراقب النظام والعمليات', btn_refresh:'↻ تحديث', sys_loading:'جاري جلب بيانات الجهاز...',
+    lbl_cpu:'المعالج CPU', lbl_ram:'الذاكرة RAM', lbl_disk:'قرص C: المتاح', ph_proc_search:'بحث عن تطبيق أو عملية...',
+    dr_files_title:'📁 مستعرض ملفات المضيف', btn_open:'فتح', btn_up:'⬆ أعلى',
+    sh_connect:'اتصال', sh_fav:'إضافة / إزالة من المفضلة', sh_rename:'إعادة تسمية', sh_delete:'حذف', sh_cancel:'إلغاء',
+    st_auto:'جاري البحث التلقائي في الشبكة المحلية والخارجية...', st_scanning:'جاري البحث في الشبكة المحلية...',
+    st_connecting:'جاري الاتصال...', st_ready:'متصل وجاهز', st_disc:'غير متصل — بانتظار الشبكة',
+    st_unreach:'تعذر الوصول للخادم', st_copied:'تم نسخ المعرّف', st_bad_id:'أدخل معرّفاً من 9 أرقام',
+    st_wait_srv:'بانتظار الاتصال بالخادم (تحقق من Wi-Fi أو الإعدادات ☰)', st_req:'جاري إرسال طلب الاتصال...',
+    st_rej:'تم الرفض: ', empty_grid:'أدخل المعرّف المكون من 9 أرقام أعلاه أو شغّل DeskLink على نفس شبكة Wi-Fi ليظهر الجهاز تلقائياً.',
+    kill_btn:'إنهاء', dl_btn:'تنزيل', loading:'جاري التحميل...', items_cnt:' عنصر', dl_done:'تم تنزيل: ',
+    prompt_rename:'الاسم الجديد للجهاز:', msg_saved:'تم الحفظ', msg_latest:'أنت تستخدم أحدث إصدار', msg_checking:'جاري التحقق من التحديثات...'
+  },
+  en: {
+    your_addr:'Your Address', remote_addr:'Remote Address', devices_title:'Discovered & Favorites',
+    scan_btn:'↻ Scan', upd_btn:'Update & Install', back_btn:'← Back', settings_title:'Settings',
+    tab_ui:'User Interface', tab_sec:'Security', tab_priv:'Privacy', tab_disp:'Display',
+    tab_audio:'Audio', tab_conn:'Connection', tab_files:'File Transfer', tab_rec:'Recording',
+    tab_print:'Printer', tab_wol:'Wake-On-LAN', tab_lic:'License Key', tab_about:'About',
+    lbl_lang:'Language:', lbl_theme:'Theme:', btn_theme:'🌓 Dark / Light', lbl_alias:'Device Alias:',
+    lbl_keep_alive:'Keep screen awake & prevent auto-exit', lbl_unattended_pw:'Unattended Access Password:',
+    btn_save:'Save Settings', lbl_priv_mode:'Enable Privacy Mode (dim host screen)',
+    btn_lock_host:'Lock Host Screen Now', lbl_quality:'Default Stream Quality:', q_fast:'Fast',
+    q_balanced:'Balanced', q_high:'High / Crisp', btn_fit_toggle:'Toggle Fit / Fill',
+    lbl_mute:'Mute remote audio', conn_desc:'Automatically connects over LAN on the same Wi-Fi, or via the external server below:',
+    lbl_ext_srv:'External Signaling Server (VPS / Tailscale):', lbl_turn_url:'TURN / Relay Server (optional for 4G/5G):',
+    lbl_turn_user:'TURN Username:', lbl_turn_pass:'TURN Password:', btn_save_reconn:'Save & Reconnect',
+    btn_rescan_lan:'↻ Rescan Local Network', files_desc:'Downloaded files are saved to your device Downloads folder. Open File Browser from the session toolbar.',
+    rec_desc:'Capture instant screenshots from the Shot button in the active session toolbar.',
+    print_desc:'Remote printing is available on the host desktop when opening files from the browser.',
+    lbl_mac:'Target Device MAC Address:', btn_save_mac:'Save MAC Address',
+    lbl_lic_key:'Activation Key (Ed25519):', btn_activate:'Activate', lbl_version:'Version:',
+    upd_enabled:'Auto-update is enabled.', btn_check_upd:'Check for Updates',
+    tb_disc:'Disconnect', tb_touch_direct:'👆 Touch', tb_touch_pad:'🖱 Touchpad', tb_ctrl:'⌨ Control',
+    tb_disp:'🖥 Display', tb_sys:'📊 System', tb_files:'📁 Files', tb_chat:'💬 Chat', tb_clip:'📋 Clipboard',
+    tb_audio_on:'🔊 Audio', tb_audio_off:'🔇 Muted', tb_wb:'✏ Draw', tb_shot:'📷 Shot',
+    fab_kb:'⌨ Keyboard', fab_bar:'Top Bar', fab_res:'📊 Resources',
+    dr_chat_title:'💬 Session Chat', ph_chat:'Type a message...', btn_send:'Send',
+    dr_clip_title:'📋 Clipboard Sync', lbl_clip_send:'Send text to host clipboard:', ph_clip:'Paste or type text here...',
+    btn_clip_send:'Send to Host', btn_clip_paste:'Paste & Send', lbl_clip_recv:'Last text received from host:', btn_copy:'Copy',
+    dr_ctrl_title:'⌨ Keyboard & Mouse', btn_open_kb:'Open Phone Keyboard', btn_rclick:'Right Click',
+    btn_dblclick:'Double Click', btn_scroll_up:'▲ Scroll', btn_scroll_dn:'▼ Scroll',
+    dr_disp_title:'🖥 Display & Security', btn_fullscreen:'Fullscreen', btn_reset_zoom:'Reset Zoom 100%',
+    btn_switch_mon:'Switch Monitor', btn_wb_clear:'Clear Board', btn_lock_sess:'Lock Session',
+    dr_sys_title:'📊 System Monitor & Processes', btn_refresh:'↻ Refresh', sys_loading:'Fetching system stats...',
+    lbl_cpu:'CPU Usage', lbl_ram:'RAM', lbl_disk:'C: Free', ph_proc_search:'Search app or process...',
+    dr_files_title:'📁 Host File Browser', btn_open:'Open', btn_up:'⬆ Up',
+    sh_connect:'Connect', sh_fav:'Add / Remove Favorite', sh_rename:'Rename', sh_delete:'Delete', sh_cancel:'Cancel',
+    st_auto:'Auto-discovering LAN & external routes...', st_scanning:'Scanning local network...',
+    st_connecting:'Connecting...', st_ready:'Online & Ready', st_disc:'Disconnected — waiting for network',
+    st_unreach:'Server unreachable', st_copied:'ID copied', st_bad_id:'Enter a valid 9-digit ID',
+    st_wait_srv:'Waiting for server (check Wi-Fi or ☰ Settings)', st_req:'Sending connection request...',
+    st_rej:'Rejected: ', empty_grid:'Enter a 9-digit ID above or run DeskLink on the same Wi-Fi to auto-discover.',
+    kill_btn:'End Task', dl_btn:'Download', loading:'Loading...', items_cnt:' items', dl_done:'Downloaded: ',
+    prompt_rename:'New device name:', msg_saved:'Saved', msg_latest:'You are on the latest version', msg_checking:'Checking for updates...'
+  }
+};
+
 const CARD_COLORS = [
   'linear-gradient(135deg,#0284c7,#0369a1)',
   'linear-gradient(135deg,#059669,#047857)',
@@ -352,20 +554,138 @@ const CURRENT_VERSION = '1.0.2';
 let ws = null, myId = null, peerId = null, pc = null, inputDc = null, controlDc = null;
 let latestApkUrl = 'https://github.com/Amr603241/DeskLink/releases/latest/download/DeskLink-android.apk';
 let activeWsUrl = localStorage.getItem('dl_ws') || (location.protocol === 'file:' ? '' : ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host));
+let discoveredPeers = new Map();
+let frameChunks = new Map(), frames = 0, lastFps = 0, lastPingMs = null;
+let whiteboardMode = false, wbPoints = [], isDrawingWb = false;
+let lastStats = null, fileTransfers = new Map(), sheetDev = null;
+let lang = localStorage.getItem('dl_lang') || 'ar';
+let touchMode = 'direct'; // 'direct' | 'touchpad'
+let lastPos = { x: 0.5, y: 0.5 };
+let zoomScale = 1.0, panX = 0, panY = 0;
 
-// Settings 12-tab navigation
-document.querySelectorAll('#settingsNav .s-tab').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('#settingsNav .s-tab').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.s-pane').forEach(p => p.style.display = 'none');
-    btn.classList.add('active');
-    const p = $('pane-' + btn.dataset.tab);
-    if (p) p.style.display = 'flex', p.style.flexDirection = 'column', p.style.gap = '9px';
-  };
+const canvas = $('screenCanvas'), ctx = canvas.getContext('2d');
+const drawCanvas = $('drawCanvas'), dctx = drawCanvas.getContext('2d');
+const stage = $('canvasStage'), vCursor = $('vCursor');
+
+if (localStorage.getItem('dl_theme') === 'dark') document.body.classList.add('dark');
+$('wsUrl').value = activeWsUrl;
+$('turnUrl').value = localStorage.getItem('dl_turn_url') || '';
+$('turnUser').value = localStorage.getItem('dl_turn_user') || '';
+$('turnPass').value = localStorage.getItem('dl_turn_pass') || '';
+$('aliasInput').value = localStorage.getItem('dl_alias') || '';
+$('pwInput').value = localStorage.getItem('dl_pw') || '';
+$('qualSel').value = localStorage.getItem('dl_qual') || 'balanced';
+$('privModeChk').checked = localStorage.getItem('dl_priv') === '1';
+$('audioMuteChk').checked = localStorage.getItem('dl_mute') === '1';
+
+let audioMuted = $('audioMuteChk').checked;
+let audioCtx = null, nextAudioTime = 0, unreadChat = 0;
+
+function ensureAudioCtx() {
+  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+}
+document.addEventListener('pointerdown', ensureAudioCtx, { passive: true });
+
+function updateMuteUi() {
+  $('audioMuteChk').checked = audioMuted;
+  $('muteBtn').textContent = audioMuted ? t('tb_audio_off') : t('tb_audio_on');
+  $('muteBtn').classList.toggle('active', audioMuted);
+}
+
+$('aliasInput').onchange = () => localStorage.setItem('dl_alias', $('aliasInput').value.trim());
+$('qualSel').onchange = () => {
+  localStorage.setItem('dl_qual', $('qualSel').value);
+  sendCtrl({ kind: 'set_quality', set_quality: $('qualSel').value });
+};
+$('privModeChk').onchange = () => {
+  localStorage.setItem('dl_priv', $('privModeChk').checked ? '1' : '0');
+  sendCtrl({ kind: 'set_privacy_mode', set_privacy_mode: $('privModeChk').checked });
+};
+$('audioMuteChk').onchange = () => {
+  audioMuted = $('audioMuteChk').checked;
+  localStorage.setItem('dl_mute', audioMuted ? '1' : '0');
+  updateMuteUi();
+  sendCtrl({ kind: 'set_audio_muted', set_audio_muted: audioMuted });
+};
+
+function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k; }
+
+function applyLang() {
+  const isAr = lang === 'ar';
+  document.documentElement.lang = lang;
+  document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    el.placeholder = t(el.dataset.i18nPh);
+  });
+  $('langBtn').textContent = isAr ? 'English' : 'العربية';
+  $('touchModeBtn').textContent = touchMode === 'touchpad' ? t('tb_touch_pad') : t('tb_touch_direct');
+  if (!ws || ws.readyState !== 1) setStatus(t('st_auto'), false);
+}
+$('langBtn').onclick = () => {
+  lang = lang === 'ar' ? 'en' : 'ar';
+  localStorage.setItem('dl_lang', lang);
+  applyLang();
+  renderDeviceGrid();
+};
+$('themeBtn').onclick = () => {
+  document.body.classList.toggle('dark');
+  localStorage.setItem('dl_theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+};
+
+// Drill-down Settings Navigation
+function showSettingsList() {
+  $('settingsListView').style.display = 'flex';
+  $('settingsDetailView').classList.remove('open');
+  $('settingsBackBtn').style.display = 'none';
+  $('settingsTitle').textContent = t('settings_title');
+}
+function openSettingsTab(tabKey, titleText) {
+  $('settingsListView').style.display = 'none';
+  $('settingsDetailView').classList.add('open');
+  $('settingsBackBtn').style.display = 'inline-block';
+  $('settingsTitle').textContent = titleText;
+  document.querySelectorAll('.s-pane').forEach(p => p.style.display = 'none');
+  const pane = $('pane-' + tabKey);
+  if (pane) { pane.style.display = 'flex'; pane.style.flexDirection = 'column'; pane.style.gap = '10px'; }
+}
+document.querySelectorAll('#settingsListView .s-row-btn').forEach(btn => {
+  btn.onclick = () => openSettingsTab(btn.dataset.tab, t('tab_' + btn.dataset.tab));
 });
-$('saveSecBtn').onclick = () => { localStorage.setItem('dl_pw', $('pwInput').value); closeSideMenu(); };
-$('scanLanSettingsBtn').onclick = () => { closeSideMenu(); $('scanBtn').click(); };
+$('settingsBackBtn').onclick = showSettingsList;
+function openSideMenu() { showSettingsList(); $('sideMenu').classList.add('open'); $('menuBackdrop').classList.add('open'); }
+function closeSideMenu() { $('sideMenu').classList.remove('open'); $('menuBackdrop').classList.remove('open'); }
+$('openMenuBtn').onclick = openSideMenu;
+$('closeMenuBtn').onclick = closeSideMenu;
+$('menuBackdrop').onclick = closeSideMenu;
 
+$('saveSecBtn').onclick = () => { localStorage.setItem('dl_pw', $('pwInput').value); closeSideMenu(); };
+$('saveWolBtn').onclick = () => { localStorage.setItem('dl_wol', $('wolMacInput').value); alert(t('msg_saved')); };
+$('saveLicBtn').onclick = () => { localStorage.setItem('dl_lic', $('licInput').value); alert(t('msg_saved')); };
+$('scanLanSettingsBtn').onclick = () => { closeSideMenu(); $('scanBtn').click(); };
+$('dispFitBtn').onclick = () => { canvas.style.objectFit = canvas.style.objectFit === 'fill' ? 'contain' : 'fill'; };
+
+setInterval(() => {
+  lastFps = frames; frames = 0;
+  const hud = 'P2P | ' + lastFps + ' FPS | ' + (lastPingMs !== null ? (lastPingMs + ' ms') : '-- ms');
+  $('hudLbl').textContent = hud;
+  $('fabHudLbl').textContent = hud;
+  if (controlDc && controlDc.readyState === 'open') sendCtrl({ kind: 'ping', ts_ms: Date.now() });
+}, 2000);
+
+function setStatus(msg, ok=false, route='') {
+  $('statusTxt').textContent = msg;
+  $('hdrStatus').classList.toggle('ok', ok);
+  if (route) $('routeBadge').textContent = route;
+}
+
+// Auto-update
 function isNewerVer(latest, current) {
   const a = latest.replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
   const b = current.replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -375,10 +695,9 @@ function isNewerVer(latest, current) {
   }
   return false;
 }
-
 async function checkUpdates(manual = false) {
   try {
-    if (manual) $('aboutUpdStatus').textContent = 'جاري التحقق من GitHub Releases...';
+    if (manual) $('aboutUpdStatus').textContent = t('msg_checking');
     const res = await fetch('https://api.github.com/repos/Amr603241/DeskLink/releases/latest');
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
@@ -386,102 +705,36 @@ async function checkUpdates(manual = false) {
     const apk = (data.assets || []).find(a => a.name === 'DeskLink-android.apk');
     if (apk && apk.browser_download_url) latestApkUrl = apk.browser_download_url;
     if (isNewerVer(tag, CURRENT_VERSION)) {
-      $('updText').textContent = 'يتوفر إصدار جديد من DeskLink (' + tag + ')';
+      $('updText').textContent = 'DeskLink (' + tag + ')';
       $('updBanner').classList.add('show');
-      $('aboutUpdStatus').textContent = 'يتوفر تحديث جديد: ' + tag;
+      $('aboutUpdStatus').textContent = tag;
     } else if (manual) {
-      $('aboutUpdStatus').textContent = 'أنت تستخدم أحدث إصدار (v' + CURRENT_VERSION + ').';
+      $('aboutUpdStatus').textContent = t('msg_latest') + ' (v' + CURRENT_VERSION + ')';
     }
   } catch (e) {
-    if (manual) $('aboutUpdStatus').textContent = 'تعذر التحقق: ' + e.message;
+    if (manual) $('aboutUpdStatus').textContent = e.message;
   }
 }
 $('checkUpdBtn').onclick = () => checkUpdates(true);
 $('updInstallBtn').onclick = () => {
-  if (window.DeskLinkNative && window.DeskLinkNative.installApkUrl) {
-    window.DeskLinkNative.installApkUrl(latestApkUrl);
-  } else {
-    window.open(latestApkUrl, '_blank');
-  }
+  if (window.DeskLinkNative && window.DeskLinkNative.installApkUrl) window.DeskLinkNative.installApkUrl(latestApkUrl);
+  else window.open(latestApkUrl, '_blank');
 };
-window.onNativeUpdateStatus = (msg) => {
-  $('updText').textContent = msg;
-  $('aboutUpdStatus').textContent = msg;
-};
+window.onNativeUpdateStatus = (msg) => { $('updText').textContent = msg; $('aboutUpdStatus').textContent = msg; };
 
-// Keep-alive & Auto-Resume
-window.onNativeResume = () => {
-  if ((!ws || ws.readyState !== 1) && activeWsUrl) {
-    connectWs(activeWsUrl, 'Auto-Resume');
-  }
-};
-setInterval(() => {
-  if ((!ws || ws.readyState === 3) && activeWsUrl) {
-    connectWs(activeWsUrl, 'Reconnect');
-  }
-}, 4000);
-setTimeout(() => checkUpdates(false), 1800);
-let discoveredPeers = new Map();
-let frameChunks = new Map(), frames = 0, lastFps = 0, lastPingMs = null;
-let whiteboardMode = false, wbPoints = [], isDrawingWb = false;
-let lastStats = null, fileTransfers = new Map();
-let lang = localStorage.getItem('dl_lang') || 'ar';
-const canvas = $('screenCanvas'), ctx = canvas.getContext('2d');
-const drawCanvas = $('drawCanvas'), dctx = drawCanvas.getContext('2d');
-
-if (localStorage.getItem('dl_theme') === 'dark') document.body.classList.add('dark');
-$('wsUrl').value = activeWsUrl;
-
-setInterval(() => {
-  lastFps = frames; frames = 0;
-  $('hudLbl').textContent = 'P2P | ' + lastFps + ' FPS | ' + (lastPingMs !== null ? (lastPingMs + ' ms') : '-- ms');
-  if (controlDc && controlDc.readyState === 'open') sendCtrl({ kind: 'ping', ts_ms: Date.now() });
-}, 2000);
-
-function openSideMenu() { $('sideMenu').classList.add('open'); $('menuBackdrop').classList.add('open'); }
-function closeSideMenu() { $('sideMenu').classList.remove('open'); $('menuBackdrop').classList.remove('open'); }
-$('openMenuBtn').onclick = openSideMenu;
-$('closeMenuBtn').onclick = closeSideMenu;
-$('menuBackdrop').onclick = closeSideMenu;
-
-$('themeBtn').onclick = () => {
-  document.body.classList.toggle('dark');
-  localStorage.setItem('dl_theme', document.body.classList.contains('dark') ? 'dark' : 'light');
-};
-
-function applyLang() {
-  const ar = lang === 'ar';
-  document.documentElement.lang = lang;
-  document.documentElement.dir = ar ? 'rtl' : 'ltr';
-  $('tYourAddr').textContent = ar ? 'عنوانك' : 'Your Address';
-  $('tRemoteAddr').textContent = ar ? 'العنوان البعيد' : 'Remote Address';
-  $('tDevicesTitle').textContent = ar ? 'الأجهزة المكتشفة والمفضلة' : 'Discovered & Favorites';
-  $('scanBtn').textContent = ar ? '↻ بحث' : '↻ Scan';
-  $('langBtn').textContent = ar ? 'English' : 'العربية';
-  $('saveSrvBtn').textContent = ar ? 'حفظ وإعادة الاتصال' : 'Save & Reconnect';
-}
-$('langBtn').onclick = () => { lang = lang === 'ar' ? 'en' : 'ar'; localStorage.setItem('dl_lang', lang); applyLang(); renderDeviceGrid(); };
-applyLang();
-
-function setStatus(msg, ok=false, route='') {
-  $('statusTxt').textContent = msg;
-  $('hdrStatus').classList.toggle('ok', ok);
-  if (route) $('routeBadge').textContent = route;
-}
-
-// Native LAN auto-discovery callbacks
+// Native LAN auto-discovery & resume
 window.onNativePeerDiscovered = (id, name, ip) => {
   discoveredPeers.set(id, { id, name: name || ('PC ' + id.slice(0,3)), ip, online: true });
   renderDeviceGrid();
-  if (!ws || ws.readyState !== 1) {
-    connectWs('ws://' + ip + ':9000', 'LAN');
-  }
+  if (!ws || ws.readyState !== 1) connectWs('ws://' + ip + ':9000', 'LAN');
 };
 window.onNativeServerFound = (wsUrl, ip) => {
-  if (!ws || ws.readyState !== 1) {
-    connectWs(wsUrl, 'LAN (' + ip + ')');
-  }
+  if (!ws || ws.readyState !== 1) connectWs(wsUrl, 'LAN (' + ip + ')');
 };
+window.onNativeResume = () => { if ((!ws || ws.readyState !== 1) && activeWsUrl) connectWs(activeWsUrl, 'Auto'); };
+window.onNativeDisconnect = () => { $('discBtn').click(); };
+setInterval(() => { if ((!ws || ws.readyState === 3) && activeWsUrl) connectWs(activeWsUrl, 'Auto'); }, 4000);
+setTimeout(() => checkUpdates(false), 1800);
 
 function loadSaved() { try { return JSON.parse(localStorage.getItem('dl_ab') || '[]'); } catch { return []; } }
 function saveDevice(id, alias, ip) {
@@ -491,6 +744,42 @@ function saveDevice(id, alias, ip) {
   renderDeviceGrid();
 }
 
+function openCardSheet(dev) {
+  sheetDev = dev;
+  $('sheetTitle').textContent = dev.name + ' (' + dev.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') + ')';
+  $('cardSheetBg').classList.add('open');
+}
+$('shCancelBtn').onclick = () => $('cardSheetBg').classList.remove('open');
+$('cardSheetBg').onclick = (e) => { if (e.target === $('cardSheetBg')) $('cardSheetBg').classList.remove('open'); };
+$('shConnectBtn').onclick = () => {
+  $('cardSheetBg').classList.remove('open');
+  if (!sheetDev) return;
+  $('targetId').value = sheetDev.id;
+  if (sheetDev.ip && (!ws || ws.readyState !== 1 || !activeWsUrl.includes(sheetDev.ip))) {
+    connectWs('ws://' + sheetDev.ip + ':9000', 'LAN', () => initiateConnect(sheetDev.id));
+  } else initiateConnect(sheetDev.id);
+};
+$('shFavBtn').onclick = () => {
+  $('cardSheetBg').classList.remove('open');
+  if (!sheetDev) return;
+  if (sheetDev.fav) localStorage.setItem('dl_ab', JSON.stringify(loadSaved().filter(x => x.id !== sheetDev.id)));
+  else saveDevice(sheetDev.id, sheetDev.name, sheetDev.ip);
+  renderDeviceGrid();
+};
+$('shRenameBtn').onclick = () => {
+  $('cardSheetBg').classList.remove('open');
+  if (!sheetDev) return;
+  const n = prompt(t('prompt_rename'), sheetDev.name);
+  if (n && n.trim()) saveDevice(sheetDev.id, n.trim(), sheetDev.ip);
+};
+$('shDeleteBtn').onclick = () => {
+  $('cardSheetBg').classList.remove('open');
+  if (!sheetDev) return;
+  localStorage.setItem('dl_ab', JSON.stringify(loadSaved().filter(x => x.id !== sheetDev.id)));
+  discoveredPeers.delete(sheetDev.id);
+  renderDeviceGrid();
+};
+
 function renderDeviceGrid() {
   const grid = $('deviceGrid'); grid.innerHTML = '';
   const merged = new Map();
@@ -499,14 +788,10 @@ function renderDeviceGrid() {
     const ex = merged.get(s.id);
     merged.set(s.id, { id: s.id, name: s.alias, ip: s.ip || (ex && ex.ip) || '', online: !!(ex && ex.online), fav: true });
   });
-
   if (!merged.size) {
-    grid.innerHTML = '<div style="grid-column:span 2;text-align:center;color:var(--muted);font-size:12px;padding:18px">'
-      + (lang==='ar' ? 'أدخل المعرّف المكون من 9 أرقام أعلاه أو شغّل DeskLink على نفس شبكة Wi-Fi ليظهر الجهاز تلقائياً.' : 'Enter a 9-digit ID above or run DeskLink on the same Wi-Fi to auto-discover.')
-      + '</div>';
+    grid.innerHTML = '<div style="grid-column:span 2;text-align:center;color:var(--muted);font-size:12px;padding:18px">' + t('empty_grid') + '</div>';
     return;
   }
-
   let idx = 0;
   merged.forEach(dev => {
     const card = document.createElement('div');
@@ -517,32 +802,23 @@ function renderDeviceGrid() {
       '<div class="dev-top"><span class="dev-dot ' + (dev.online ? 'on' : '') + '"></span><span class="dev-star">' + (dev.fav ? '★' : '☆') + '</span></div>'
       + '<div class="dev-bot"><div><div class="dev-name">' + dev.name + '</div><div class="dev-id">' + dev.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') + '</div></div><button class="dev-more">⋮</button></div>';
     card.onclick = (e) => {
-      if (e.target.classList.contains('dev-more')) {
-        const list = loadSaved().filter(x => x.id !== dev.id);
-        if (dev.fav) localStorage.setItem('dl_ab', JSON.stringify(list));
-        else saveDevice(dev.id, dev.name, dev.ip);
-        renderDeviceGrid();
-        return;
-      }
+      if (e.target.classList.contains('dev-more')) { openCardSheet(dev); return; }
       $('targetId').value = dev.id;
       if (dev.ip && (!ws || ws.readyState !== 1 || !activeWsUrl.includes(dev.ip))) {
         connectWs('ws://' + dev.ip + ':9000', 'LAN', () => initiateConnect(dev.id));
-      } else {
-        initiateConnect(dev.id);
-      }
+      } else initiateConnect(dev.id);
     };
     grid.appendChild(card);
   });
 }
-renderDeviceGrid();
 
 $('copyIdPill').onclick = () => {
   if (!myId) return;
   navigator.clipboard?.writeText(myId).catch(()=>{});
-  setStatus(lang==='ar'?'تم نسخ المعرّف':'ID copied', ws?.readyState===1);
+  setStatus(t('st_copied'), ws?.readyState===1);
 };
 $('scanBtn').onclick = () => {
-  setStatus(lang==='ar'?'جاري البحث في الشبكة المحلية...':'Scanning LAN...', ws?.readyState===1);
+  setStatus(t('st_scanning'), ws?.readyState===1);
   if (window.DeskLinkNative) window.DeskLinkNative.scanLan();
 };
 $('saveSrvBtn').onclick = () => {
@@ -550,6 +826,9 @@ $('saveSrvBtn').onclick = () => {
   if (url.startsWith('http://')) url = 'ws://' + url.slice(7);
   if (url.startsWith('https://')) url = 'wss://' + url.slice(8);
   localStorage.setItem('dl_ws', url);
+  localStorage.setItem('dl_turn_url', $('turnUrl').value.trim());
+  localStorage.setItem('dl_turn_user', $('turnUser').value.trim());
+  localStorage.setItem('dl_turn_pass', $('turnPass').value);
   activeWsUrl = url;
   closeSideMenu();
   if (url) connectWs(url, 'External');
@@ -559,17 +838,17 @@ function connectWs(url, routeLabel='Auto', onReady=null) {
   if (!url) return;
   if (ws) try { ws.close(); } catch {}
   activeWsUrl = url;
-  setStatus(lang==='ar'?'جاري الاتصال...':'Connecting...', false, routeLabel);
+  setStatus(t('st_connecting'), false, routeLabel);
   try { ws = new WebSocket(url); } catch { return; }
-  ws.onopen = () => ws.send(JSON.stringify({ type:'register', preferred_id:null, device_name:'DeskLink-Android' }));
-  ws.onclose = () => { myId = null; $('myIdLbl').textContent = '--- --- ---'; setStatus(lang==='ar'?'غير متصل — بانتظار الشبكة':'Disconnected', false); };
-  ws.onerror = () => setStatus(lang==='ar'?'تعذر الوصول للخادم':'Server unreachable', false);
+  ws.onopen = () => ws.send(JSON.stringify({ type:'register', preferred_id:null, device_name: $('aliasInput').value.trim() || 'DeskLink-Android' }));
+  ws.onclose = () => { myId = null; $('myIdLbl').textContent = '--- --- ---'; setStatus(t('st_disc'), false); };
+  ws.onerror = () => setStatus(t('st_unreach'), false);
   ws.onmessage = async ev => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'registered') {
       myId = msg.id;
       $('myIdLbl').textContent = msg.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
-      setStatus(lang==='ar'?'متصل وجاهز':'Online & Ready', true, routeLabel);
+      setStatus(t('st_ready'), true, routeLabel);
       if (ws.readyState === 1) ws.send(JSON.stringify({ type:'discover_peers' }));
       if (onReady) onReady();
     } else if (msg.type === 'peer_list') {
@@ -582,11 +861,16 @@ function connectWs(url, routeLabel='Auto', onReady=null) {
       saveDevice(msg.from, null, '');
       await startWebRtc(msg.from);
     } else if (msg.type === 'connect_reject') {
-      setStatus((lang==='ar'?'تم الرفض: ':'Rejected: ') + (msg.reason || ''), true);
+      setStatus(t('st_rej') + (msg.reason || ''), true);
     } else if (msg.type === 'webrtc_answer' && pc) {
       await pc.setRemoteDescription({ type:'answer', sdp: msg.sdp });
     } else if (msg.type === 'ice_candidate' && pc) {
       try { await pc.addIceCandidate({ candidate: msg.candidate, sdpMid: msg.sdp_mid, sdpMLineIndex: msg.sdp_m_line_index }); } catch {}
+    } else if (msg.type === 'chat_message') {
+      appendChat(msg.sender_name || msg.from, msg.text, false);
+    } else if (msg.type === 'clipboard_text') {
+      $('clipRecvBox').textContent = msg.text || '';
+      if (msg.text) navigator.clipboard?.writeText(msg.text).catch(()=>{});
     } else if (msg.type === 'disconnect') {
       endSession();
     } else if (msg.type === 'error') {
@@ -619,17 +903,58 @@ async function sha256Hex(str) {
 
 async function initiateConnect(overrideId=null) {
   const clean = (overrideId || $('targetId').value).replace(/\s+/g, '');
-  if (!/^\d{9}$/.test(clean)) return setStatus(lang==='ar'?'أدخل معرّفاً من 9 أرقام':'Enter a 9-digit ID');
-  if (!myId || ws?.readyState !== 1) return setStatus(lang==='ar'?'بانتظار الاتصال بالخادم (تحقق من Wi-Fi أو الإعدادات ☰)':'Waiting for server (check Wi-Fi or ☰ Settings)');
+  if (!/^\d{9}$/.test(clean)) return setStatus(t('st_bad_id'));
+  if (!myId || ws?.readyState !== 1) return setStatus(t('st_wait_srv'));
   const pw = $('pwInput').value.trim();
   const password_hash = pw ? await sha256Hex(pw) : null;
-  setStatus(lang==='ar'?'جاري إرسال طلب الاتصال...':'Requesting connection...', true);
+  setStatus(t('st_req'), true);
   ws.send(JSON.stringify({ type:'connect_request', from:myId, to:clean, caller_name:'Mobile', password_hash }));
 }
 $('connectBtn').onclick = () => initiateConnect();
 
+function getIceServers() {
+  const list = [{ urls:'stun:stun.l.google.com:19302' }];
+  const turnUrl = $('turnUrl').value.trim();
+  if (turnUrl) {
+    const entry = { urls: turnUrl };
+    const u = $('turnUser').value.trim(), p = $('turnPass').value;
+    if (u) entry.username = u;
+    if (p) entry.credential = p;
+    list.push(entry);
+  }
+  return list;
+}
+
+function handleAudioPacket(buf) {
+  if (audioMuted || !buf || buf.byteLength < 8) return;
+  ensureAudioCtx();
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  const dv = new DataView(buf);
+  const sampleRate = dv.getUint32(0, true);
+  const channels = Math.max(1, Math.min(2, dv.getUint16(4, true)));
+  const totalSamples = (buf.byteLength - 6) >> 1;
+  const framesCnt = Math.floor(totalSamples / channels);
+  if (framesCnt <= 0 || sampleRate < 8000 || sampleRate > 192000) return;
+
+  const audioBuf = audioCtx.createBuffer(channels, framesCnt, sampleRate);
+  for (let ch = 0; ch < channels; ch++) {
+    const out = audioBuf.getChannelData(ch);
+    for (let i = 0; i < framesCnt; i++) {
+      out[i] = dv.getInt16(6 + (i * channels + ch) * 2, true) / 32768.0;
+    }
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(audioCtx.destination);
+  const now = audioCtx.currentTime;
+  if (nextAudioTime < now || nextAudioTime > now + 0.3) nextAudioTime = now + 0.02;
+  src.start(nextAudioTime);
+  nextAudioTime += audioBuf.duration;
+}
+
 async function startWebRtc(target) {
-  pc = new RTCPeerConnection({ iceServers: [{ urls:'stun:stun.l.google.com:19302' }] });
+  ensureAudioCtx();
+  pc = new RTCPeerConnection({ iceServers: getIceServers() });
   pc.onicecandidate = e => {
     if (e.candidate && ws?.readyState === 1) {
       ws.send(JSON.stringify({ type:'ice_candidate', from:myId, to:target, candidate:e.candidate.candidate, sdp_mid:e.candidate.sdpMid, sdp_m_line_index:e.candidate.sdpMLineIndex }));
@@ -639,16 +964,23 @@ async function startWebRtc(target) {
   videoDc.binaryType = 'arraybuffer';
   videoDc.onmessage = ev => handleVideoChunk(new DataView(ev.data), new Uint8Array(ev.data));
   controlDc = pc.createDataChannel('control', { ordered:true });
+  controlDc.onopen = () => {
+    sendCtrl({ kind: 'set_quality', set_quality: $('qualSel').value });
+    if ($('privModeChk').checked) sendCtrl({ kind: 'set_privacy_mode', set_privacy_mode: true });
+    if (audioMuted) sendCtrl({ kind: 'set_audio_muted', set_audio_muted: true });
+  };
   controlDc.onmessage = ev => handleControlMsg(ev.data);
-  pc.createDataChannel('audio', { ordered:false, maxRetransmits:0 });
+  const audioDc = pc.createDataChannel('audio', { ordered:false, maxRetransmits:0 });
+  audioDc.binaryType = 'arraybuffer';
+  audioDc.onmessage = ev => handleAudioPacket(ev.data);
   inputDc = pc.createDataChannel('input', { ordered:true });
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
   ws.send(JSON.stringify({ type:'webrtc_offer', from:myId, to:target, sdp:offer.sdp }));
   $('viewerWrap').style.display = 'flex';
-  if (window.DeskLinkNative && window.DeskLinkNative.setKeepScreenOn && $('keepAliveChk').checked) {
-    window.DeskLinkNative.setKeepScreenOn(true);
-  }
+  updateMuteUi();
+  resetZoom();
+  if (window.DeskLinkNative && window.DeskLinkNative.setKeepScreenOn && $('keepAliveChk').checked) window.DeskLinkNative.setKeepScreenOn(true);
 }
 
 function handleControlMsg(raw) {
@@ -658,17 +990,51 @@ function handleControlMsg(raw) {
   else if (msg.kind === 'kill_process_response') { alert(msg.message); if (msg.ok) refreshStats(); }
   else if (msg.kind === 'list_dir_response') { if (msg.error) { $('fileStatus').textContent = msg.error; return; } $('dirPath').value = msg.path; renderFiles(msg.entries || []); }
   else if (msg.kind === 'file_chunk') {
-    let t = fileTransfers.get(msg.transfer_id);
-    if (!t) { t = { name: msg.file_name, chunks: [], got: 0, total: msg.total_size }; fileTransfers.set(msg.transfer_id, t); }
-    t.chunks.push(new Uint8Array(msg.data)); t.got += msg.data.length;
-    $('fileStatus').textContent = msg.file_name + ': ' + Math.round((t.got / Math.max(1, t.total)) * 100) + '%';
+    let f = fileTransfers.get(msg.transfer_id);
+    if (!f) { f = { name: msg.file_name, chunks: [], got: 0, total: msg.total_size }; fileTransfers.set(msg.transfer_id, f); }
+    f.chunks.push(new Uint8Array(msg.data)); f.got += msg.data.length;
+    $('fileStatus').textContent = msg.file_name + ': ' + Math.round((f.got / Math.max(1, f.total)) * 100) + '%';
   } else if (msg.kind === 'file_transfer_complete') {
-    const t = fileTransfers.get(msg.transfer_id);
-    if (t) {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(t.chunks)); a.download = t.name; a.click();
-      fileTransfers.delete(msg.transfer_id); $('fileStatus').textContent = 'تم تنزيل: ' + t.name;
+    const f = fileTransfers.get(msg.transfer_id);
+    if (f) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(f.chunks)); a.download = f.name; a.click();
+      fileTransfers.delete(msg.transfer_id); $('fileStatus').textContent = t('dl_done') + f.name;
     }
   } else if (msg.kind === 'whiteboard_clear') dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+}
+
+let isDecodingFrame = false, pendingFrameBlob = null, latestBmp = null, rafScheduled = false;
+
+function renderLatestFrame() {
+  rafScheduled = false;
+  if (!latestBmp) return;
+  const bmp = latestBmp;
+  latestBmp = null;
+  if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+    canvas.width = bmp.width; canvas.height = bmp.height; drawCanvas.width = bmp.width; drawCanvas.height = bmp.height;
+  }
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  frames++;
+}
+
+function decodeNextBlob(blob) {
+  isDecodingFrame = true;
+  createImageBitmap(blob).then(bmp => {
+    if (latestBmp) latestBmp.close();
+    latestBmp = bmp;
+    if (!rafScheduled) {
+      rafScheduled = true;
+      requestAnimationFrame(renderLatestFrame);
+    }
+  }).catch(()=>{}).finally(() => {
+    isDecodingFrame = false;
+    if (pendingFrameBlob) {
+      const next = pendingFrameBlob;
+      pendingFrameBlob = null;
+      decodeNextBlob(next);
+    }
+  });
 }
 
 function handleVideoChunk(dv, u8) {
@@ -679,13 +1045,12 @@ function handleVideoChunk(dv, u8) {
   if (!entry.parts[idx]) { entry.parts[idx] = payload; entry.got++; }
   if (entry.got === entry.total) {
     frameChunks.delete(fid); if (frameChunks.size > 4) frameChunks.clear();
-    createImageBitmap(new Blob(entry.parts, { type:'image/jpeg' })).then(bmp => {
-      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-        canvas.width = bmp.width; canvas.height = bmp.height; drawCanvas.width = bmp.width; drawCanvas.height = bmp.height;
-      }
-      ctx.drawImage(bmp, 0, 0); bmp.close(); frames++;
-      const r = canvas.getBoundingClientRect(); drawCanvas.style.width = r.width + 'px'; drawCanvas.style.height = r.height + 'px';
-    }).catch(()=>{});
+    const blob = new Blob(entry.parts, { type:'image/jpeg' });
+    if (isDecodingFrame) {
+      pendingFrameBlob = blob;
+    } else {
+      decodeNextBlob(blob);
+    }
   }
 }
 
@@ -706,23 +1071,23 @@ function renderStats() {
   (lastStats.processes || []).filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 35).forEach(p => {
     const row = document.createElement('div'); row.className = 'list-row';
     row.innerHTML = '<span class="proc-name">' + p.name + ' (' + p.memory_mb + ' MB)</span>';
-    const k = document.createElement('button'); k.className = 'sm-btn danger'; k.textContent = 'إنهاء';
+    const k = document.createElement('button'); k.className = 'sm-btn danger'; k.textContent = t('kill_btn');
     k.onclick = () => sendCtrl({ kind:'kill_process_request', pid: p.pid });
     row.appendChild(k); box.appendChild(row);
   });
 }
 $('procSearch').oninput = renderStats;
-function listDir(p) { const path = p !== undefined ? p : $('dirPath').value.trim(); $('fileStatus').textContent = 'جاري التحميل...'; sendCtrl({ kind:'list_dir_request', path }); }
+function listDir(p) { const path = p !== undefined ? p : $('dirPath').value.trim(); $('fileStatus').textContent = t('loading'); sendCtrl({ kind:'list_dir_request', path }); }
 function goUpDir() { const cur = $('dirPath').value.replace(/[\\/]+$/, ''), idx = Math.max(cur.lastIndexOf('\\'), cur.lastIndexOf('/')); if (idx > 2) listDir(cur.slice(0, idx)); }
 function renderFiles(entries) {
-  const box = $('fileList'); box.innerHTML = ''; $('fileStatus').textContent = entries.length + ' عنصر';
+  const box = $('fileList'); box.innerHTML = ''; $('fileStatus').textContent = entries.length + t('items_cnt');
   const cur = $('dirPath').value.replace(/[\\/]+$/, '');
   entries.forEach(e => {
     const row = document.createElement('div'); row.className = 'list-row';
     row.innerHTML = '<span class="proc-name">' + (e.is_dir ? '📁 ' : '📄 ') + e.name + '</span>';
     const b = document.createElement('button'); b.className = 'sm-btn'; const full = cur + '\\' + e.name;
-    if (e.is_dir) { b.textContent = 'فتح'; b.onclick = () => listDir(full); }
-    else { b.textContent = 'تنزيل'; b.onclick = () => sendCtrl({ kind:'download_file_request', path: full }); }
+    if (e.is_dir) { b.textContent = t('btn_open'); b.onclick = () => listDir(full); }
+    else { b.textContent = t('dl_btn'); b.onclick = () => sendCtrl({ kind:'download_file_request', path: full }); }
     row.appendChild(b); box.appendChild(row);
   });
 }
@@ -732,46 +1097,315 @@ function endSession() {
   $('viewerWrap').style.display = 'none';
   closeDrawers();
   peerId = null;
-  if (window.DeskLinkNative && window.DeskLinkNative.setKeepScreenOn) {
-    window.DeskLinkNative.setKeepScreenOn(false);
-  }
+  if (window.DeskLinkNative && window.DeskLinkNative.setKeepScreenOn) window.DeskLinkNative.setKeepScreenOn(false);
 }
-function normPos(clientX, clientY) { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (clientY - r.top) / r.height)) }; }
 
-let touching = false;
-canvas.addEventListener('pointerdown', e => {
+// Zoom & Pan helpers
+function applyZoom() {
+  stage.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoomScale + ')';
+  $('zoomResetBtn').textContent = Math.round(zoomScale * 100) + '%';
+}
+function resetZoom() { zoomScale = 1.0; panX = 0; panY = 0; applyZoom(); }
+$('zoomResetBtn').onclick = resetZoom;
+
+function updateVCursor() {
+  vCursor.style.display = touchMode === 'touchpad' ? 'block' : 'none';
+  vCursor.style.left = (lastPos.x * 100) + '%';
+  vCursor.style.top = (lastPos.y * 100) + '%';
+}
+$('touchModeBtn').onclick = () => {
+  touchMode = touchMode === 'direct' ? 'touchpad' : 'direct';
+  $('touchModeBtn').textContent = touchMode === 'touchpad' ? t('tb_touch_pad') : t('tb_touch_direct');
+  $('touchModeBtn').classList.toggle('active', touchMode === 'touchpad');
+  updateVCursor();
+};
+
+function normPos(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width))),
+    y: Math.min(1, Math.max(0, (clientY - r.top) / Math.max(1, r.height)))
+  };
+}
+
+// Unified Touch Engine: Direct Touch, Touchpad, Long-Press Right Click, Pinch-to-Zoom, 2-Finger Scroll
+let activePtrs = new Map();
+let singleDown = null, longPressTimer = null, longPressFired = false, movedSinceDown = false;
+let prevPinchDist = null, prevMid = null, lastScrollAt = 0;
+
+function clearLongPress() { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } }
+
+$('canvasBox').addEventListener('pointerdown', e => {
+  activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePtrs.size === 2) {
+    clearLongPress();
+    if (singleDown && touchMode === 'direct' && !whiteboardMode) {
+      sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+    }
+    singleDown = null;
+    const pts = Array.from(activePtrs.values());
+    prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    prevMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    return;
+  }
+  if (activePtrs.size !== 1) return;
+
   const p = normPos(e.clientX, e.clientY);
-  if (whiteboardMode) { isDrawingWb = true; wbPoints = [[p.x, p.y]]; dctx.strokeStyle = '#ef443b'; dctx.lineWidth = 4; dctx.beginPath(); dctx.moveTo(p.x * drawCanvas.width, p.y * drawCanvas.height); return; }
-  touching = true; sendInput({ event:'mouse_move', x:p.x, y:p.y }); sendInput({ event:'mouse_down', button:'left', x:p.x, y:p.y });
+  if (whiteboardMode) {
+    isDrawingWb = true; wbPoints = [[p.x, p.y]];
+    dctx.strokeStyle = '#ef443b'; dctx.lineWidth = 4; dctx.beginPath();
+    dctx.moveTo(p.x * drawCanvas.width, p.y * drawCanvas.height);
+    return;
+  }
+
+  singleDown = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, t: Date.now() };
+  movedSinceDown = false;
+  longPressFired = false;
+
+  if (touchMode === 'direct') {
+    lastPos = p;
+    updateVCursor();
+    sendInput({ event:'mouse_move', x:lastPos.x, y:lastPos.y });
+    sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+  }
+
+  clearLongPress();
+  longPressTimer = setTimeout(() => {
+    if (!movedSinceDown && singleDown) {
+      longPressFired = true;
+      if (touchMode === 'direct') sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ event:'mouse_down', button:'right', x:lastPos.x, y:lastPos.y });
+      sendInput({ event:'mouse_up', button:'right', x:lastPos.x, y:lastPos.y });
+    }
+  }, 500);
 });
-canvas.addEventListener('pointermove', e => {
-  const p = normPos(e.clientX, e.clientY);
-  if (whiteboardMode && isDrawingWb) { wbPoints.push([p.x, p.y]); dctx.lineTo(p.x * drawCanvas.width, p.y * drawCanvas.height); dctx.stroke(); return; }
-  if (!touching) return; sendInput({ event:'mouse_move', x:p.x, y:p.y });
+
+$('canvasBox').addEventListener('pointermove', e => {
+  if (!activePtrs.has(e.pointerId)) return;
+  activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (activePtrs.size === 2) {
+    const pts = Array.from(activePtrs.values());
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    if (prevPinchDist && prevMid) {
+      const ratio = dist / Math.max(10, prevPinchDist);
+      if (Math.abs(ratio - 1) > 0.015) {
+        zoomScale = Math.min(4.0, Math.max(1.0, zoomScale * ratio));
+      } else if (zoomScale > 1.05) {
+        panX += (mid.x - prevMid.x);
+        panY += (mid.y - prevMid.y);
+      } else {
+        const dy = mid.y - prevMid.y;
+        const now = Date.now();
+        if (Math.abs(dy) > 4 && now - lastScrollAt > 40) {
+          sendInput({ event:'scroll', delta_x:0, delta_y: dy > 0 ? 2 : -2 });
+          lastScrollAt = now;
+        }
+      }
+      applyZoom();
+    }
+    prevPinchDist = dist; prevMid = mid;
+    return;
+  }
+
+  if (whiteboardMode && isDrawingWb) {
+    const p = normPos(e.clientX, e.clientY);
+    wbPoints.push([p.x, p.y]);
+    dctx.lineTo(p.x * drawCanvas.width, p.y * drawCanvas.height);
+    dctx.stroke();
+    return;
+  }
+
+  if (!singleDown || longPressFired) return;
+  if (Math.hypot(e.clientX - singleDown.x, e.clientY - singleDown.y) > 8) {
+    movedSinceDown = true;
+    clearLongPress();
+  }
+
+  if (touchMode === 'direct') {
+    lastPos = normPos(e.clientX, e.clientY);
+    updateVCursor();
+    sendInput({ event:'mouse_move', x:lastPos.x, y:lastPos.y });
+  } else {
+    const r = canvas.getBoundingClientRect();
+    const dx = (e.clientX - singleDown.lastX) / Math.max(1, r.width) * 1.35;
+    const dy = (e.clientY - singleDown.lastY) / Math.max(1, r.height) * 1.35;
+    singleDown.lastX = e.clientX;
+    singleDown.lastY = e.clientY;
+    lastPos = {
+      x: Math.min(1, Math.max(0, lastPos.x + dx)),
+      y: Math.min(1, Math.max(0, lastPos.y + dy))
+    };
+    updateVCursor();
+    sendInput({ event:'mouse_move', x:lastPos.x, y:lastPos.y });
+  }
 });
-canvas.addEventListener('pointerup', e => {
-  const p = normPos(e.clientX, e.clientY);
-  if (whiteboardMode && isDrawingWb) { isDrawingWb = false; if (wbPoints.length > 1) sendCtrl({ kind:'whiteboard_stroke', points: wbPoints, color: [239, 68, 59] }); wbPoints = []; return; }
-  if (!touching) return; touching = false; sendInput({ event:'mouse_up', button:'left', x:p.x, y:p.y });
-});
+
+function handlePointerEnd(e) {
+  activePtrs.delete(e.pointerId);
+  if (activePtrs.size < 2) { prevPinchDist = null; prevMid = null; }
+  clearLongPress();
+
+  if (whiteboardMode && isDrawingWb) {
+    isDrawingWb = false;
+    if (wbPoints.length > 1) sendCtrl({ kind:'whiteboard_stroke', points: wbPoints, color: [239, 68, 59] });
+    wbPoints = [];
+    return;
+  }
+
+  if (!singleDown) return;
+  if (!longPressFired) {
+    if (touchMode === 'direct') {
+      sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+    } else if (!movedSinceDown && Date.now() - singleDown.t < 300) {
+      sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+      sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+    }
+  }
+  singleDown = null;
+}
+$('canvasBox').addEventListener('pointerup', handlePointerEnd);
+$('canvasBox').addEventListener('pointercancel', handlePointerEnd);
 
 $('discBtn').onclick = () => { if (ws?.readyState === 1 && peerId) ws.send(JSON.stringify({ type:'disconnect', from:myId, to:peerId, reason:'mobile_closed' })); endSession(); };
 $('menuCtrlBtn').onclick = () => toggleDrawer('ctrlDrawer');
 $('menuDispBtn').onclick = () => toggleDrawer('dispDrawer');
 $('menuSysBtn').onclick = () => { toggleDrawer('sysDrawer'); refreshStats(); };
 $('menuFilesBtn').onclick = () => { toggleDrawer('filesDrawer'); listDir(); };
+$('menuChatBtn').onclick = () => { unreadChat = 0; $('menuChatBtn').textContent = t('tb_chat'); toggleDrawer('chatDrawer'); };
+$('menuClipBtn').onclick = () => toggleDrawer('clipDrawer');
+$('muteBtn').onclick = () => {
+  audioMuted = !audioMuted;
+  localStorage.setItem('dl_mute', audioMuted ? '1' : '0');
+  updateMuteUi();
+  sendCtrl({ kind: 'set_audio_muted', set_audio_muted: audioMuted });
+};
+
+function appendChat(sender, text, isSelf) {
+  const box = $('chatMsgs');
+  const row = document.createElement('div');
+  row.style.cssText = 'padding:6px 8px;border-radius:6px;font-size:12px;max-width:85%;word-break:break-word;'
+    + (isSelf ? 'align-self:flex-end;background:var(--red);color:#fff;' : 'align-self:flex-start;background:#272c38;color:#f1f3f8;');
+  row.textContent = (isSelf ? '' : (sender + ': ')) + text;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+  if (!isSelf && !$('chatDrawer').classList.contains('open')) {
+    unreadChat++;
+    $('menuChatBtn').textContent = t('tb_chat') + ' (' + unreadChat + ')';
+  }
+}
+$('sendChatBtn').onclick = () => {
+  const text = $('chatInput').value.trim();
+  if (!text || !peerId || ws?.readyState !== 1) return;
+  ws.send(JSON.stringify({ type:'chat_message', from:myId, to:peerId, sender_name: $('aliasInput').value.trim() || 'Mobile', text }));
+  appendChat('Me', text, true);
+  $('chatInput').value = '';
+};
+$('sendClipBtn').onclick = () => {
+  const text = $('clipInput').value;
+  if (!text || !peerId || ws?.readyState !== 1) return;
+  ws.send(JSON.stringify({ type:'clipboard_text', from:myId, to:peerId, text }));
+};
+$('pasteSendClipBtn').onclick = async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) { $('clipInput').value = text; $('sendClipBtn').click(); }
+  } catch {}
+};
+$('copyRecvClipBtn').onclick = () => {
+  const text = $('clipRecvBox').textContent;
+  if (text) navigator.clipboard?.writeText(text).catch(()=>{});
+};
 $('wbBtn').onclick = () => { whiteboardMode = !whiteboardMode; $('wbBtn').classList.toggle('active', whiteboardMode); };
 $('shotBtn').onclick = () => { const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'desklink-shot-' + Date.now() + '.png'; a.click(); };
-$('rightClickBtn').onclick = () => { sendInput({ event:'mouse_down', button:'right', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'right', x:0.5, y:0.5 }); };
-$('dblClickBtn').onclick = () => { sendInput({ event:'mouse_down', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_down', button:'left', x:0.5, y:0.5 }); sendInput({ event:'mouse_up', button:'left', x:0.5, y:0.5 }); };
+$('rightClickBtn').onclick = () => {
+  sendInput({ event:'mouse_down', button:'right', x:lastPos.x, y:lastPos.y });
+  sendInput({ event:'mouse_up', button:'right', x:lastPos.x, y:lastPos.y });
+};
+$('dblClickBtn').onclick = () => {
+  sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ event:'mouse_down', button:'left', x:lastPos.x, y:lastPos.y });
+  sendInput({ event:'mouse_up', button:'left', x:lastPos.x, y:lastPos.y });
+};
 $('scrollUpBtn').onclick = () => sendInput({ event:'scroll', delta_x:0, delta_y:3 });
 $('scrollDnBtn').onclick = () => sendInput({ event:'scroll', delta_x:0, delta_y:-3 });
 $('fitBtn').onclick = () => { canvas.style.objectFit = canvas.style.objectFit === 'fill' ? 'contain' : 'fill'; };
-$('kbBtn').onclick = () => $('kbInput').focus();
-$('kbInput').addEventListener('input', e => { const v = e.target.value; if (!v) return; for (const ch of v) tapKey(ch, { ctrl:false, alt:false, shift:false, meta:false }); e.target.value = ''; });
-$('kbInput').addEventListener('keydown', e => { if (['Backspace','Enter','Tab','Escape'].includes(e.key)) tapKey(e.key, { ctrl:false, alt:false, shift:false, meta:false }); });
+
+// Quick Keys Bar & Sticky Modifiers
+let modCtrl = false, modAlt = false;
+function openKeyboardBar() {
+  $('quickKeysBar').classList.add('open');
+  $('kbInput').focus();
+}
+$('kbBtn').onclick = openKeyboardBar;
+$('qkCloseBtn').onclick = () => { $('quickKeysBar').classList.remove('open'); $('kbInput').blur(); };
+$('qkCtrlBtn').onclick = () => { modCtrl = !modCtrl; $('qkCtrlBtn').classList.toggle('active', modCtrl); };
+$('qkAltBtn').onclick = () => { modAlt = !modAlt; $('qkAltBtn').classList.toggle('active', modAlt); };
+$('kbInput').addEventListener('input', e => {
+  const v = e.target.value; if (!v) return;
+  for (const ch of v) tapKey(ch, { ctrl:modCtrl, alt:modAlt, shift:false, meta:false });
+  e.target.value = '';
+});
+$('kbInput').addEventListener('keydown', e => {
+  if (['Backspace','Enter','Tab','Escape'].includes(e.key)) tapKey(e.key, { ctrl:modCtrl, alt:modAlt, shift:false, meta:false });
+});
 $('fsBtn').onclick = () => { if (!document.fullscreenElement) $('viewerWrap').requestFullscreen?.().catch(()=>{}); else document.exitFullscreen?.(); };
 
+// Draggable Floating Action Button & Menu
+function closeFabMenu() { $('fabMenu').classList.remove('open'); }
+let fabDrag = null, fabMoved = false;
+$('fabBtn').addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  const r = $('fabBtn').getBoundingClientRect();
+  fabDrag = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top };
+  fabMoved = false;
+});
+window.addEventListener('pointermove', e => {
+  if (!fabDrag) return;
+  const dx = e.clientX - fabDrag.sx, dy = e.clientY - fabDrag.sy;
+  if (Math.hypot(dx, dy) > 6) fabMoved = true;
+  if (fabMoved) {
+    const nx = Math.min(window.innerWidth - 54, Math.max(6, fabDrag.ox + dx));
+    const ny = Math.min(window.innerHeight - 54, Math.max(6, fabDrag.oy + dy));
+    $('fabBtn').style.left = nx + 'px';
+    $('fabBtn').style.top = ny + 'px';
+    $('fabBtn').style.right = 'auto';
+    $('fabBtn').style.bottom = 'auto';
+  }
+});
+window.addEventListener('pointerup', () => {
+  if (!fabDrag) return;
+  const wasMoved = fabMoved;
+  fabDrag = null;
+  if (!wasMoved) {
+    $('fabTouchBtn').textContent = touchMode === 'touchpad' ? t('tb_touch_pad') : t('tb_touch_direct');
+    $('fabTouchBtn').classList.toggle('active', touchMode === 'touchpad');
+    $('fabWbBtn').classList.toggle('active', whiteboardMode);
+    $('fabMuteBtn').textContent = audioMuted ? t('tb_audio_off') : t('tb_audio_on');
+    $('fabMuteBtn').classList.toggle('active', audioMuted);
+    $('fabZoomBtn').textContent = Math.round(zoomScale * 100) + '%';
+    $('fabMenu').classList.toggle('open');
+  }
+});
+
+$('toggleToolbarBtn').onclick = () => { $('toolbar').classList.toggle('collapsed'); closeFabMenu(); };
+$('fabKbBtn').onclick = () => { closeFabMenu(); openKeyboardBar(); };
+$('fabTouchBtn').onclick = () => { $('touchModeBtn').click(); closeFabMenu(); };
+$('fabChatBtn').onclick = () => { closeFabMenu(); $('menuChatBtn').click(); };
+$('fabClipBtn').onclick = () => { closeFabMenu(); $('menuClipBtn').click(); };
+$('fabFilesBtn').onclick = () => { closeFabMenu(); $('menuFilesBtn').click(); };
+$('fabSysBtn').onclick = () => { closeFabMenu(); $('menuSysBtn').click(); };
+$('fabWbBtn').onclick = () => { $('wbBtn').click(); closeFabMenu(); };
+$('fabZoomBtn').onclick = () => { resetZoom(); closeFabMenu(); };
+$('fabMuteBtn').onclick = () => { $('muteBtn').click(); closeFabMenu(); };
+$('fabShotBtn').onclick = () => { $('shotBtn').click(); closeFabMenu(); };
+$('fabDispBtn').onclick = () => { closeFabMenu(); $('menuDispBtn').click(); };
+$('fabDiscBtn').onclick = () => { closeFabMenu(); $('discBtn').click(); };
+
+applyLang();
+renderDeviceGrid();
 if (activeWsUrl) connectWs(activeWsUrl, 'Auto');
 </script>
 </body>
